@@ -16,7 +16,7 @@
 | 계정과 농장 저장 P1, P2(서버) | **구현과 인메모리 시험 완료** | 실제 MySQL 시험 `account_mysql_test`(**사용자가 실행**), P4 측정 | [persistence.md](persistence.md) |
 | 계정 P3(Unreal 로그인 화면) | C++, 커맨들릿 시험, 위젯 에셋 완료. **PIE 확인 진행 중** | PIE 확인 마무리(사용자) | [unreal-client.md](unreal-client.md) "계정과 로그인 (Unreal)" |
 | 계정 P4(저장 켬/끔 부하, 로그인 폭주) | 계획만 있음 | 측정 전 수치 확정과 측정 | [persistence.md](persistence.md) 9절 |
-| 콘텐츠 조각 2: 하루와 잠 | **서버 S0-1~S0-5 완료**: 시계, 잠, 밤 정산, 시작 집, 프로토콜 116~119, 농장 시계 저장(마이그레이션 004, 인메모리로 시험), `--bench-day-ticks`, `game_client`의 `/sleep`·`/wake`·`/clock`, 부하 생성기의 밤 정산 대응, 변형 검증 37가지(35 잡음, 1 시험 보강 뒤 잡음, 1 동등 변형) | S0-6(문서: stage4.md 프로토콜 표, persistence.md 스키마, unreal-client.md 기준 바이트, CLAUDE.md 코드 구조), 밤 정산 비용 측정(사용자), Unreal S1~S3 | [content-day.md](content-day.md) 13절 |
+| 콘텐츠 조각 2: 하루와 잠 | **서버 S0 완료(S0-1~S0-6)**: 시계, 잠, 밤 정산, 시작 집, 프로토콜 116~119, 농장 시계 저장(마이그레이션 004, 인메모리로 시험), `--bench-day-ticks`, `game_client`의 `/sleep`·`/wake`·`/clock`, 부하 생성기의 밤 정산 대응, 변형 검증 37가지(35 잡음, 1 시험 보강 뒤 잡음, 1 동등 변형), 문서(stage4.md, persistence.md, unreal-client.md 기준 바이트) | 실제 MySQL 시험과 밤 정산 비용 측정(사용자), Unreal S1~S3(지금의 Unreal `build` 시험은 5초 완공을 기다려서 S1에서 고쳐야 한다: [unreal-client.md](unreal-client.md) "하루와 잠") | [content-day.md](content-day.md) 13절 |
 | 콘텐츠 조각 2.5: 맵 여러 개 | **설계 완료**(구현 전) | 조각 2가 끝난 뒤 구현 | [content-maps.md](content-maps.md) |
 | 콘텐츠 조각 3~5(농사, 경제, 제작과 도구 강화) | 기획만 있음 | 조각마다 구현 전 상세 설계 | [game-plan.md](game-plan.md), [content-roadmap.md](content-roadmap.md) |
 
@@ -45,7 +45,7 @@
 
 | 일 | 누가 | 다음 단계 |
 | --- | --- | --- |
-| 조각 2 서버 S0-6(문서) | 구현 세션(Windows) | stage4.md 프로토콜 표, persistence.md 스키마, unreal-client.md 기준 바이트, CLAUDE.md 코드 구조. 그다음 Unreal S1 |
+| 조각 2 Unreal S1(C++) | 다음 세션(Windows, 에디터를 닫고) | [content-day.md](content-day.md) 9절 16, 10절. 기존 `build` 시험의 5초 완공 기대를 밤 정산 기준으로 고치는 것부터 |
 | P3 PIE 확인 | 사용자 | 로그인, 가입, 농장 열기, 복원된 인벤토리 표시 |
 
 ## 4. 사용자가 해야 하는 일

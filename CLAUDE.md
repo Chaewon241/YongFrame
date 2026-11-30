@@ -4,7 +4,7 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 
 ## 현재 상태
 
-- 요약: 1~4단계는 Windows 기준 완료(Linux 보류). 그 뒤 계정과 농장 저장(서버 완료, Unreal 로그인 PIE 확인 중, 저장 부하 측정 안 함)을 만들었고, 지금은 스타듀밸리 풍 콘텐츠 조각을 진행한다: 조각 2(하루와 잠) 서버 S0-1~S0-5 완료(문서 S0-6, 측정, Unreal 남음), 조각 2.5(맵 여러 개) 설계 완료.
+- 요약: 1~4단계는 Windows 기준 완료(Linux 보류). 그 뒤 계정과 농장 저장(서버 완료, Unreal 로그인 PIE 확인 중, 저장 부하 측정 안 함)을 만들었고, 지금은 스타듀밸리 풍 콘텐츠 조각을 진행한다: 조각 2(하루와 잠) 서버 S0 완료(측정, Unreal S1~S3 남음), 조각 2.5(맵 여러 개) 설계 완료.
 - **진행 상태, 남은 일, 사용자가 할 일, 보류, 지금의 시험 개수, 사용 중인 메시지 ID와 결과 코드는 [docs/status.md](docs/status.md)가 기준이다.** 상태가 바뀌면 status.md를 고치고 이 절에는 위 요약 한 줄만 고친다. 설계, 검증 결과, 겪은 문제는 각 단계 문서에 둔다.
 - 확인된 명령만 아래 "명령" 절에 있다. 없는 명령을 지어내지 말고, 구현하면서 이 절에 추가한다.
 - git 저장소다(`main` 브랜치). 커밋은 사용자가 요청할 때만 한다. 커밋 메시지는 **짧은 한국어 제목 한 줄**만 쓰고(예: `조각 2(하루와 잠) 설계 문서 추가`), `Co-Authored-By`, `Claude-Session` 같은 표시 줄은 붙이지 않는다. `build/`, `vcpkg_installed/`, `CMakeUserPresets.json`은 gitignore 대상이다.
@@ -25,7 +25,7 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 | [docs/stage4.md](docs/stage4.md) | 4단계 게임 서버: 범위, 게임 프로토콜 표, 기본값, 완료 기준, 검증 결과, 부하 측정, 겪은 문제, 제한 |
 | [docs/stage4-gather.md](docs/stage4-gather.md) | 4단계 확장 1(자원 채집) 설계와 검증 결과: 범위, 프로토콜(ID 107/108/112), 기본값, 완료 기준, 서버·Unreal 설계, MCP 작업 목록. 구현됨(재생 규칙은 조각 2에서 밤 정산으로 바뀜) |
 | [docs/content-roadmap.md](docs/content-roadmap.md) | 콘텐츠 조각 순서(1 집 짓기 → 2 하루와 잠 → 2.5 맵 여러 개 → 3 농사 → 4 경제 → 5 제작 → 6 다듬기), 조각 1(집 짓기, 이동 충돌, 구역 분리)의 설계와 검증 결과 |
-| [docs/content-day.md](docs/content-day.md) | 콘텐츠 조각 2(하루와 잠) 설계: 시계, 잠, 밤 정산 순서, 시작 집, 프로토콜(ID 116~119, 결과 코드 21~22), 시계 저장(마이그레이션 004), 완료 기준과 밤 정산 비용 측정 계획. 서버 S0 1·2단계 구현됨(13절) |
+| [docs/content-day.md](docs/content-day.md) | 콘텐츠 조각 2(하루와 잠) 설계: 시계, 잠, 밤 정산 순서, 시작 집, 프로토콜(ID 116~119, 결과 코드 21~22), 시계 저장(마이그레이션 004), 완료 기준과 밤 정산 비용 측정 계획, 구현 결과와 변형 검증(13절). 서버 S0 완료 |
 | [docs/content-maps.md](docs/content-maps.md) | 콘텐츠 조각 2.5(맵 여러 개) 설계: 농장/숲/채석장, 출입구와 맵 이동, 방 틱 하나, 맵별 알림, 프로토콜(ID 126, 새 필드, 기존 결과 코드의 뜻 확장), 완료 기준과 부하 측정 계획. 구현 전(조각 2 다음) |
 | [docs/unreal-client.md](docs/unreal-client.md) | Unreal 연동 스파이크(5.4.4와 5.8.4에서 Ping 성공), 프로토콜 기준 바이트, Protobuf 연동 방법, 겪은 문제, 확인 방법 |
 | [docs/persistence.md](docs/persistence.md) | 계정(ID/비밀번호)과 농장 저장(MySQL) 설계: 결정, 기본값, 스키마, 저장 규칙, 프로토콜(ID 120~125), 검증과 성능 측정 계획, 작업 순서, P1·P2 구현 결과. P3 진행 중, P4 안 함 |
@@ -237,16 +237,17 @@ build/windows-local/Debug/game_server.exe --port 7777
 - `src/account/password_hasher.h/.cpp`: 비밀번호 해시 인터페이스와 libsodium Argon2id 구현(`crypto_pwhash_str`). **해시는 비싸서 로직/입출력 스레드에서 직접 부르지 않는다**
 - `src/account/account_repository.h`, `in_memory_account_repository.*`, `mysql_account_repository.*`(`account_mysql` 라이브러리): 계정 저장소(비동기, `ChatRepository`와 같은 규칙). MySQL 구현은 테이블 이름을 옵션으로 받아 시험이 운영 테이블을 건드리지 않는다
 - `src/account/account_service.h/.cpp`: 가입/로그인/내 기록, 연결별 로그인 상태, 중복 접속 거부, 로그인 실패 제한, 해시 일꾼 스레드 풀. 로직 스레드에서만 부른다(해시 계산만 일꾼에서 돈다). `GameService`는 `SetAccountLookup`으로 로그인한 연결의 닉네임을 얻는다
-- `src/farm/farm_repository.h`, `in_memory_farm_repository.*`, `mysql_farm_repository.*`(`farm_core`, `farm_mysql` 라이브러리): 농장 저장소(비동기, 같은 저장소의 요청은 순서대로). `SaveFarm` 한 번이 하나의 트랜잭션(구조물/인벤토리/누적 기록의 절대값 upsert). 인메모리 구현은 장애/지연 주입을 지원
-- `src/play/farm_persistence.h/.cpp`: 농장 변경의 쓰기 대기열. 사건이 알리는 절대값을 모아 즉시 또는 주기(`PlayConfig::farm_flush_interval_ticks`)로 저장하고, 실패한 값은 다음 주기에 다시 저장한다(저장 중이면 겹쳐 보내지 않고 끝난 뒤 이어서). `GameService`가 소유한다
+- `src/farm/farm_repository.h`, `in_memory_farm_repository.*`, `mysql_farm_repository.*`(`farm_core`, `farm_mysql` 라이브러리): 농장 저장소(비동기, 같은 저장소의 요청은 순서대로). `SaveFarm` 한 번이 하나의 트랜잭션(시계/구조물/인벤토리/누적 기록의 절대값 upsert). 인메모리 구현은 장애/지연 주입을 지원
+- `src/play/farm_persistence.h/.cpp`: 농장 변경의 쓰기 대기열. 사건이 알리는 절대값을 모아 즉시 또는 주기(`PlayConfig::farm_flush_interval_ticks`)로 저장하고, 실패한 값은 다음 주기에 다시 저장한다(저장 중이면 겹쳐 보내지 않고 끝난 뒤 이어서). `GameService`가 소유한다. 시계는 `UpdateClock`(밤 정산, 농장 닫힘, 종료)으로 넣거나, 다른 것을 저장할 때 `SetClockSource`가 알려 주는 열린 농장의 지금 시계를 함께 싣는다
 - `src/play/play_config.h`: 게임 규칙 기본값(맵, 속도, 인원, 틱, 방 수 상한). 한 곳에서만 바꾼다
 - `src/play/world.h/.cpp`: 한 방의 위치와 이동 계산(순수 계산, 서버 판정). 방향 길이는 `double` `hypot`으로 구해 1로 제한한다(`play_core` 라이브러리)
-- `src/play/room.h/.cpp`: 방 한 개의 인원, 방장, 닉네임, 시작 칸(slot). 소켓과 시간을 모른다
+- `src/play/room.h/.cpp`: 방 한 개의 인원, 방장, 닉네임, 시작 칸(slot). 소켓과 시간을 모른다. 하루와 잠도 여기 있다: 방 시계(`day`, `day_start_tick`, `RestoreClock`/`ExportClock`), `Sleep`, `ApplyInput`(잠든 사람의 입력을 버림), `ShouldEndDay`(모두 잠듦/강제), `RunNight`(완공 → 깨우고 아침 위치 → 재생 → 날 넘김, 순서 고정), `TakeSleepChange`(잠든 사람 목록이 바뀌었을 때만). 규칙은 docs/content-day.md
+- `src/play/landmark.h`: 고정 물체(`Landmark`, 지금은 시작 집 하나)를 설정에서 만든다. 구조물과 달리 번호와 상한이 없고 저장하지 않는다. 이동을 막고(`World::SetFixedObstacles`), 그 위에 지을 수 없고, 노드가 그 위에 생기지 않는다
 - `src/play/resources.h/.cpp`: 한 방의 자원 노드(고정 시드 배치, 체력, 고갈, 밤 정산의 재생과 낮의 재생 재시도, 바뀐 노드 모으기). 소켓과 시계를 모르는 순수 계산이고 시간은 틱 번호로만 안다. `Room::Gather`가 거리·쿨다운·인벤토리를 합쳐 판정하고, 판정 순서는 방에 없음 → 잠듦 → 노드 없음 → 고갈 → 너무 멂 → 쿨다운이다. 규칙은 docs/stage4-gather.md, 재생 시점은 docs/content-day.md
 - `src/play/structures.h/.cpp`, `src/play/geometry.h`: 한 방의 구조물(건설 중 → 밤 정산의 완공, 바뀐 구조물 모으기)과 겹침 판정 함수(닿기만 하는 것은 겹침이 아니다, double 계산). `Room::Build`가 거리·겹침(구조물, 살아 있는 노드, **모든 플레이어**)·비용을 판정하며 순서는 방에 없음 → 잠듦 → 종류 → 상한 → 너무 멂 → 건설 구역 밖 → 겹침/맵 밖(시작 집 포함) → 자원 부족이다. `World`는 구조물과 노드를 읽기 전용 포인터로 받아(`AttachObstacles`, 그래서 `Room`은 복사/이동 금지) 이동을 축별로 나눠 막고 벽을 따라 미끄러지게 한다. 규칙은 docs/content-roadmap.md
-- `src/play/game_service.h/.cpp`: 여러 방 관리, 6자리 숫자 코드 발급(충돌 재발급, 생성기 교체 가능), 입장/퇴장/방장 변경/알림, 고정 간격 틱(밀리면 최대 3틱 따라잡고 나머지는 건너뜀). 전송 중 연결이 닫혀도 안전하도록 틱은 "계산 -> 수신자 확보 -> 전송" 순서다. 연결은 기존 `chat::ChatClient` 인터페이스를 그대로 쓴다
+- `src/play/game_service.h/.cpp`: 여러 방 관리, 6자리 숫자 코드 발급(충돌 재발급, 생성기 교체 가능), 입장/퇴장/방장 변경/알림, 고정 간격 틱(밀리면 최대 3틱 따라잡고 나머지는 건너뜀). 전송 중 연결이 닫혀도 안전하도록 틱은 "계산 -> 수신자 확보 -> 전송" 순서다. 방마다 이동 → 밤 정산 판정과 정산(많아야 한 번) → 재생 재시도 → 보낼 것 확보이고, 정산한 틱에는 `DayStarted`를 가장 먼저 보낸다. 농장을 열 때 저장된 시계를 되살린다. 연결은 기존 `chat::ChatClient` 인터페이스를 그대로 쓴다
 - `src/client/game_client.cpp`: 대화형 게임 클라이언트(수동 실험용)
-- `src/tools/game_load_client.cpp`: 4단계 게임 부하 생성기(방 R개 x 4명, 열린 루프 입력, 스냅샷 도착 간격/입력 반영 지연/누락/정합성 검사, 생성기 포화 감지)
+- `src/tools/game_load_client.cpp`: 4단계 게임 부하 생성기(방 R개 x 4명, 열린 루프 입력, 스냅샷 도착 간격/입력 반영 지연/누락/정합성 검사, 생성기 포화 감지, 밤 정산 수. `DayStarted` 다음 스냅샷은 거리 검사를 건너뜀)
 - `proto/ping.proto`, `proto/chat.proto`, `proto/game.proto` → `game_proto` 라이브러리 (빌드 시 코드 생성)
 
 ### 서버 구현에서 정해 둔 것

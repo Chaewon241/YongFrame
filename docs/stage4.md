@@ -54,9 +54,15 @@
 | 112 | `ResourceUpdate{tick, nodes[{node_id, hp}]}` | S→C | 바뀐 노드가 있는 틱에만 |
 | 113 | `BuildRequest{structure_type, x, y}` | C→S | 집 짓기(콘텐츠 조각 1). 규칙은 [content-roadmap.md](content-roadmap.md) |
 | 114 | `BuildResponse{result, structure_id, wood, stone}` | S→C | 결과 코드와 내 인벤토리 |
-| 115 | `StructureUpdate{tick, structures[...]}` | S→C | 새로 생기거나 바뀐 구조물이 있는 틱에만 |
+| 115 | `StructureUpdate{tick, structures[...]}` | S→C | 새로 생기거나 바뀐 구조물이 있는 틱에만. `Structure.ready_tick`은 건설 중이면 0, 완공이면 완공된 틱(조각 2에서 뜻이 바뀜) |
+| 116 | `SleepRequest{sleep}` | C→S | 잔다(true) / 깬다(false). 하루와 잠(콘텐츠 조각 2). 규칙은 [content-day.md](content-day.md) |
+| 117 | `SleepResponse{result, sleeping}` | S→C | 결과 코드와 요청 뒤의 내 잠 상태 |
+| 118 | `SleepUpdate{tick, sleeping_player_ids[]}` | S→C | 잠든 사람 목록이 바뀐 틱에만, 방 전원에게(현재 잠든 사람 전부) |
+| 119 | `DayStarted{tick, clock{day, day_start_tick, day_length_ticks, ticks_per_game_minute, day_start_minute}, forced}` | S→C | 밤 정산을 한 틱에 그 틱의 다른 메시지보다 먼저. `forced`는 02:00 강제 정산 |
 
-결과 코드(`GameResult`): `GAME_OK`, `GAME_INVALID_NICKNAME`(채팅과 같은 닉네임 규칙), `GAME_INVALID_ROOM_CODE`(6자리 숫자가 아님), `GAME_ROOM_NOT_FOUND`, `GAME_ROOM_FULL`, `GAME_ALREADY_IN_ROOM`, `GAME_NOT_IN_ROOM`, `GAME_NICKNAME_TAKEN`(같은 방에 같은 닉네임), `GAME_SERVER_BUSY`(방 수 상한, 코드 발급 실패). 채집 확장에서 `GAME_NODE_NOT_FOUND`(9), `GAME_NODE_DEPLETED`(10), `GAME_TOO_FAR`(11), `GAME_GATHER_COOLDOWN`(12)이 더해졌다. `RoomState`에는 `nodes`(필드 5)가 더해졌다. 건설에서 `GAME_BUILD_INVALID_TYPE`(13), `GAME_BUILD_BLOCKED`(14), `GAME_NOT_ENOUGH_RESOURCES`(15), `GAME_BUILD_TOO_FAR`(16), `GAME_STRUCTURE_LIMIT`(17)과 `RoomState.structures`(필드 6)가 더해졌다. 모두 하위 호환이다. **서버 이동에 충돌이 생겼다**(구조물과 살아 있는 노드가 플레이어를 막는다). 이동 프로토콜은 그대로이고 위치 계산만 바뀌었다.
+결과 코드(`GameResult`): `GAME_OK`, `GAME_INVALID_NICKNAME`(채팅과 같은 닉네임 규칙), `GAME_INVALID_ROOM_CODE`(6자리 숫자가 아님), `GAME_ROOM_NOT_FOUND`, `GAME_ROOM_FULL`, `GAME_ALREADY_IN_ROOM`, `GAME_NOT_IN_ROOM`, `GAME_NICKNAME_TAKEN`(같은 방에 같은 닉네임), `GAME_SERVER_BUSY`(방 수 상한, 코드 발급 실패). 채집 확장에서 `GAME_NODE_NOT_FOUND`(9), `GAME_NODE_DEPLETED`(10), `GAME_TOO_FAR`(11), `GAME_GATHER_COOLDOWN`(12)이 더해졌다. `RoomState`에는 `nodes`(필드 5)가 더해졌다. 건설에서 `GAME_BUILD_INVALID_TYPE`(13), `GAME_BUILD_BLOCKED`(14), `GAME_NOT_ENOUGH_RESOURCES`(15), `GAME_BUILD_TOO_FAR`(16), `GAME_STRUCTURE_LIMIT`(17)과 `RoomState.structures`(필드 6)가 더해졌다. 모두 하위 호환이다. **서버 이동에 충돌이 생겼다**(구조물과 살아 있는 노드가 플레이어를 막는다). 이동 프로토콜은 그대로이고 위치 계산만 바뀌었다. 구역 분리에서 `GAME_BUILD_OUT_OF_ZONE`(18), 계정과 농장 저장에서 `GAME_LOGIN_REQUIRED`(19), `GAME_STORAGE_UNAVAILABLE`(20)이 더해졌다([persistence.md](persistence.md)).
+
+**하루와 잠(콘텐츠 조각 2, [content-day.md](content-day.md))에서 더한 것:** 메시지 116~119(위 표), 결과 코드 `GAME_SLEEP_TOO_FAR`(21, 시작 집이나 완공된 집 앞 150 cm 안이 아님), `GAME_SLEEPING`(22, 잠든 상태의 채집과 건설), `RoomState.clock`(7, `DayClock`), `RoomState.landmarks`(8, 고정 물체: 지금은 시작 집 하나), `RoomState.sleeping_player_ids`(9). 판정 순서는 채집이 방에 없음 → **잠듦** → 노드 없음 → …, 건설이 방에 없음 → **잠듦** → 종류 → …가 되었고, 잠든 사람의 `MoveInput`은 통째로 무시한다(입력 번호도 올리지 않는다). **뜻이 바뀐 것(필드 번호와 형은 그대로):** `Structure.ready_tick`은 건설 중이면 0(다음 밤 정산에 완공), 완공이면 완공된 틱이다. 이전에는 건설 중일 때 완공될 틱이었다. 노드 재생(30초)과 건설 완공(5초)은 **밤 정산**으로 옮겨졌다(이 문서의 아래 기록은 그 전의 규칙이다). 시작 집(중심 (2500, 2850), 400 x 300 cm)은 이동을 막고 그 위에 지을 수 없다. 호환되지 않는 메시지 변경은 없다.
 
 규칙
 

@@ -1,6 +1,6 @@
 # 콘텐츠 조각 2: 하루와 잠 (설계)
 
-> 상태: **서버 S0의 1~5단계(순수 로직, 프로토콜과 GameService, 시계 저장, 도구, 변형 검증) 완료. 6단계(문서), 완료 기준 12의 측정(사용자), Unreal은 남음.** 진행 상태는 13절. 아래 1~12절은 구현 전에 확정한 설계이며, 범위, 기본값, 프로토콜, 완료 기준을 구현 전에 확정한 문서다. 구현 세션은 이 문서와 CLAUDE.md만 읽고 시작할 수 있게 썼다. 기획 배경은 [game-plan.md](game-plan.md), 조각 순서는 [content-roadmap.md](content-roadmap.md)에 있다. "사용자 결정"으로 표시하지 않은 값은 **임의 기본값**이고 `PlayConfig` 한 곳에서 바꾼다. 측정 합격 기준(완료 기준 12)은 측정 전에 쓴 것이라 결과를 본 뒤 바꾸지 않는다. 구현하면서 정한 세부 사항과 검증 결과는 이 문서 맨 아래에 이어서 적는다.
+> 상태: **서버 S0(1~6단계: 순수 로직, 프로토콜과 GameService, 시계 저장, 도구, 변형 검증, 문서) 완료. 완료 기준 10(실제 MySQL 시험)과 12(밤 정산 비용 측정)는 사용자가 실행하고, Unreal S1~S3이 남았다.** 진행 상태는 13절. 아래 1~12절은 구현 전에 확정한 설계이며, 범위, 기본값, 프로토콜, 완료 기준을 구현 전에 확정한 문서다. 구현 세션은 이 문서와 CLAUDE.md만 읽고 시작할 수 있게 썼다. 기획 배경은 [game-plan.md](game-plan.md), 조각 순서는 [content-roadmap.md](content-roadmap.md)에 있다. "사용자 결정"으로 표시하지 않은 값은 **임의 기본값**이고 `PlayConfig` 한 곳에서 바꾼다. 측정 합격 기준(완료 기준 12)은 측정 전에 쓴 것이라 결과를 본 뒤 바꾸지 않는다. 구현하면서 정한 세부 사항과 검증 결과는 이 문서 맨 아래에 이어서 적는다.
 
 ## 1. 목표
 
@@ -331,7 +331,7 @@ powershell -ExecutionPolicy Bypass -File results\stage4\run-night-cost.ps1
 | S0-3 | 시계 저장(마이그레이션 004, `StoredClock`, 저장소, `FarmPersistence` 저장 시점, 복원 규칙) | 완료(Windows, 인메모리 저장소로 시험. 실제 MySQL 시험은 사용자가 실행) |
 | S0-4 | `game_client`(`/sleep`, `/wake`, `/clock`), `game_load_client`(새 메시지 견디기), 서버 `--bench-day-ticks` | 완료(Windows, 실제 실행으로 확인, 12절). 측정 스크립트 `results/stage4/run-night-cost.ps1`까지 준비, 측정은 사용자 |
 | S0-5 | 완료 기준 14의 변형 검증 | 완료(37가지: 35가지 잡음, 1가지 시험 보강 뒤 잡음, 1가지 동등 변형. 아래 "변형 검증 결과") |
-| S0-6 | 문서(stage4.md 프로토콜 표, persistence.md 스키마, unreal-client.md 기준 바이트, CLAUDE.md 명령과 코드 구조) | 남음(이 절, CLAUDE.md 현재 상태와 계정 MySQL 시험 명령만 갱신) |
+| S0-6 | 문서(stage4.md 프로토콜 표, persistence.md 스키마, unreal-client.md 기준 바이트, CLAUDE.md 명령과 코드 구조) | 완료. 기준 바이트는 `protoc --encode`로 만들었다. unreal-client.md에 지금의 Unreal 시험이 기대와 달라지는 점(5초 완공 등)을 S1 할 일로 적었다 |
 | S1~S3 | Unreal | 남음 |
 
 **Unreal S1 전까지의 한계:** 현재 Unreal 클라이언트는 117~119를 모르므로, 10분(기본 하루)이 넘게 접속해 있으면 `DayStarted`를 받는다(어떻게 처리하는지는 S1에서 확인한다). 운영 DB에는 `db_migrate`로 004를 적용해야 `--storage mysql` 서버가 농장 저장소 문장을 준비할 수 있다(없으면 농장 열기가 `GAME_STORAGE_UNAVAILABLE`).

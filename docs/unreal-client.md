@@ -100,11 +100,21 @@ build\windows-local\Release\game_server.exe --port 17777 --log-level debug --sta
 | 122 / 123 | `LoginRequest{login_name, password}` / `LoginResponse{result, profile{login_name, wood_gathered, stone_gathered, houses_built}}` | C→S / S→C |
 | 124 / 125 | `ProfileRequest{}` / `ProfileResponse{result, profile}` (로그인 필요) | C→S / S→C |
 | 113 / 114 | `BuildRequest{structure_type, x, y}` / `BuildResponse{result, structure_id, wood, stone}` | C→S / S→C |
-| 115 | `StructureUpdate{tick, structures[{structure_id, type, x, y, width, height, state, ready_tick}]}` (새로 생기거나 바뀐 구조물이 있는 틱에만) | S→C |
+| 115 | `StructureUpdate{tick, structures[{structure_id, type, x, y, width, height, state, ready_tick}]}` (새로 생기거나 바뀐 구조물이 있는 틱에만. `ready_tick`은 건설 중이면 0, 완공이면 완공된 틱) | S→C |
+| 116 / 117 | `SleepRequest{sleep}` / `SleepResponse{result, sleeping}` (하루와 잠, 결과 코드 21 `GAME_SLEEP_TOO_FAR`, 22 `GAME_SLEEPING`) | C→S / S→C |
+| 118 | `SleepUpdate{tick, sleeping_player_ids[]}` (잠든 사람 목록이 바뀐 틱에만, 현재 잠든 사람 전부) | S→C |
+| 119 | `DayStarted{tick, clock{day, day_start_tick, day_length_ticks, ticks_per_game_minute, day_start_minute}, forced}` (밤 정산을 한 틱에 가장 먼저) | S→C |
 
 **계정과 농장 저장(서버 구현 완료, Unreal 클라이언트는 아직 구현하지 않음):** 로그인(122)한 연결의 `CreateRoomRequest`는 닉네임을 무시하고 **내 농장을 연다**(방 코드는 농장이 있는 동안 같다). 농장 방에는 로그인한 사람만 입장하고(게스트는 `GAME_LOGIN_REQUIRED` 19), 로그인한 사람은 임시 방에 입장할 수 없다(`GAME_ROOM_NOT_FOUND`). 농장을 불러오지 못하면 `GAME_STORAGE_UNAVAILABLE` 20이다. 비밀번호는 **평문으로 전송된다(TLS 없음)**. 설계와 규칙은 [persistence.md](persistence.md)다.
 
 자원 채집(107, 108, 112, `RoomState.nodes`, 결과 코드 9~12)의 규칙은 [stage4-gather.md](stage4-gather.md)가 기준이고, Unreal 쪽 구현은 아래 "자원 채집 (Unreal)" 절이다. 집 짓기(113~115, `RoomState.structures`, 결과 코드 13~17)와 이동 충돌은 [content-roadmap.md](content-roadmap.md)가 기준이고 Unreal 쪽은 "집 짓기 (Unreal)" 절이다.
+
+**하루와 잠(콘텐츠 조각 2, 서버 완료, Unreal은 S1에서 구현):** 규칙은 [content-day.md](content-day.md)가 기준이다. Unreal 쪽 설계는 그 문서 10절이다. 클라이언트가 알아야 할 것:
+
+- 방 상태(`RoomState`)에 `clock`(7), `landmarks`(8, 지금은 시작 집 하나: 중심 (2500, 2850), 400 x 300 cm), `sleeping_player_ids`(9)가 더해졌다. 시각은 클라이언트가 계산한다: 게임 분 = `day_start_minute + (스냅샷 tick - day_start_tick) / ticks_per_game_minute`. `day_start_tick`은 **음수일 수 있는 int64**다(저장된 농장을 열 때).
+- `DayStarted`를 받으면 모두 아침 위치(자기 시작 칸)로 순간이동한 스냅샷이 바로 뒤따른다. **보간을 초기화**해야 미끄러지듯 그리지 않는다. 그 틱의 순서는 `DayStarted` → `WorldSnapshot` → `ResourceUpdate` → `StructureUpdate` → `SleepUpdate`다.
+- 잠든 동안 보낸 `MoveInput`은 서버가 통째로 버린다(`last_input_seq`도 그대로). 채집과 건설은 `GAME_SLEEPING`(22)이다.
+- **지금의 Unreal 클라이언트와 커맨들릿 시험이 기대하는 것과 달라진 점(S1에서 고칠 것, 실행해 확인하지는 않았다):** 집은 5초 뒤가 아니라 다음 밤 정산에 완공되므로 `build` 모드의 "건설 중 → 약 5초 뒤 완공 알림"은 지금 서버에서 오지 않는다(`--bench-day-ticks`로 짧은 하루를 주거나 잠으로 넘겨야 한다). 노드 재생도 30초가 아니라 밤이다. 시작 집 자리(x 2300~2700, y 2700~3000)에는 지을 수 없고 걸어 들어갈 수 없다. `ready_tick`을 진행률로 쓰고 있었다면 고쳐야 한다(건설 중이면 0). 117~119를 모르는 클라이언트는 기본 하루(10분)가 지나면 `DayStarted`를 받는다.
 
 - 방 코드는 숫자 6자리 **문자열**이다(`"000042"`처럼 앞자리가 0일 수 있다). 정수로 바꾸지 않는다.
 - 위치 단위는 센티미터(Unreal과 같음), 맵은 5,000 x 5,000 cm이고 원점은 한쪽 모서리다. 이동 속도 360 cm/s(처음에는 300), 최대 4명, 틱 20 Hz는 **임의로 정한 기본값**이다(`PlayConfig`).
@@ -132,6 +142,24 @@ build\windows-local\Release\game_server.exe --port 17777 --log-level debug --sta
 | `BuildResponse{OK, structure_id=1}` | `00 00 00 04` `00 72` `10 01` |
 | `BuildResponse{NOT_ENOUGH_RESOURCES(15), wood=19, stone=9}` | `00 00 00 08` `00 72` `08 0F 18 13 20 09` |
 | `StructureUpdate{tick=3, [{id=1, HOUSE, x=2600, y=2400, 300x300, BUILDING, ready_tick=100}]}` | `00 00 00 1E` `00 73` `08 03 12 18 08 01 1D 00 80 22 45 25 00 00 16 45 2D 00 00 96 43 35 00 00 96 43 40 64` (`type`과 `state`가 0이면 생략) |
+
+하루와 잠(조각 2). `protoc --encode`로 만든 값이다(proto3라 기본값 0, false, 빈 목록은 생략된다. `repeated uint32`는 packed로 인코딩된다).
+
+| 내용 | 프레임 전체 (16진수) |
+| --- | --- |
+| `SleepRequest{sleep=true}` | `00 00 00 04` `00 74` `08 01` |
+| `SleepRequest{sleep=false}` | `00 00 00 02` `00 74` (본문 없음) |
+| `SleepResponse{OK, sleeping=true}` | `00 00 00 04` `00 75` `10 01` |
+| `SleepResponse{SLEEP_TOO_FAR(21), sleeping=false}` | `00 00 00 04` `00 75` `08 15` |
+| `GatherResponse{SLEEPING(22), node_id=7, wood=1, stone=0}` | `00 00 00 08` `00 6C` `08 16 10 07 18 01` |
+| `SleepUpdate{tick=44, sleeping_player_ids=[1]}` | `00 00 00 07` `00 76` `08 2C 12 01 01` |
+| `SleepUpdate{tick=64, sleeping_player_ids=[]}` | `00 00 00 04` `00 76` `08 40` |
+| `DayStarted{tick=64, clock{day=2, day_start_tick=64, 12000, 10, 360}, forced=false}` | `00 00 00 12` `00 77` `08 40 12 0C 08 02 10 40 18 E0 5D 20 0A 28 E8 02` |
+| `DayStarted{tick=12000, clock{day=2, day_start_tick=12000, 12000, 10, 360}, forced=true}` | `00 00 00 16` `00 77` `08 E0 5D 12 0D 08 02 10 E0 5D 18 E0 5D 20 0A 28 E8 02 18 01` |
+| `CreateRoomResponse{OK, state{room_code="000042", your=1, host=1, clock{day=3, day_start_tick=-5000, 12000, 10, 360}, landmarks=[FARMHOUSE (2500, 2850) 400x300], sleeping=[2]}} (players, nodes, structures 생략)` | `00 00 00 40` `00 65` `12 3C 0A 06 30 30 30 30 34 32 10 01 18 01 3A 15 08 03 10 F8 D8 FF FF FF FF FF FF FF 01 18 E0 5D 20 0A 28 E8 02 42 14 15 00 40 1C 45 1D 00 20 32 45 25 00 00 C8 43 2D 00 00 96 43 4A 01 02` |
+| `StructureUpdate{tick=3, [{id=1, HOUSE, x=2600, y=2400, 300x300, BUILDING, ready_tick=0}]}` | `00 00 00 1C` `00 73` `08 03 12 16 08 01 1D 00 80 22 45 25 00 00 16 45 2D 00 00 96 43 35 00 00 96 43` |
+
+위 집 짓기 표의 `StructureUpdate{… BUILDING, ready_tick=100}`은 조각 2 이전 규칙의 예다(인코딩은 그대로 맞지만, 지금 서버는 건설 중이면 `ready_tick`을 0으로 보낸다. 이 표의 마지막 줄). 마지막에서 두 번째 줄의 `10 F8 D8 FF FF FF FF FF FF FF 01`이 음수 `day_start_tick`(-5000)이다. `int64` 음수는 varint 10바이트가 된다(`sint64`가 아니다).
 
 `float`은 Protobuf가 4바이트 little-endian으로 인코딩한다(`1.0` = `00 00 80 3F`). 프레임 헤더(길이, ID)는 big-endian이다.
 
