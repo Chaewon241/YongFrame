@@ -27,6 +27,7 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 | [docs/content-roadmap.md](docs/content-roadmap.md) | 콘텐츠 조각 순서(1 집 짓기 → 2 하루와 잠 → 2.5 맵 여러 개 → 3 농사 → 4 경제 → 5 제작 → 6 다듬기), 조각 1(집 짓기, 이동 충돌, 구역 분리)의 설계와 검증 결과 |
 | [docs/content-day.md](docs/content-day.md) | 콘텐츠 조각 2(하루와 잠) 설계: 시계, 잠, 밤 정산 순서, 시작 집, 프로토콜(ID 116~119, 결과 코드 21~22), 시계 저장(마이그레이션 004), 완료 기준과 밤 정산 비용 측정 계획, 구현 결과와 변형 검증(13절). 서버 S0 완료 |
 | [docs/content-maps.md](docs/content-maps.md) | 콘텐츠 조각 2.5(맵 여러 개) 설계: 농장/숲/채석장, 출입구와 맵 이동, 방 틱 하나, 맵별 알림, 프로토콜(ID 126, 새 필드, 기존 결과 코드의 뜻 확장), 완료 기준과 부하 측정 계획. 구현 전(조각 2 다음) |
+| [docs/content-farming.md](docs/content-farming.md) | 콘텐츠 조각 3(아이템 일반화와 농사) 설계: 아이템 표, 밭 칸과 네 행동(갈기, 물, 심기, 거두기), 밤 성장, 프로토콜(ID 127~129, 결과 코드 23~27), 저장(마이그레이션 005), 완료 기준과 부하 측정 계획. 구현 전(조각 2.5 다음) |
 | [docs/unreal-client.md](docs/unreal-client.md) | Unreal 연동 스파이크(5.4.4와 5.8.4에서 Ping 성공), 프로토콜 기준 바이트, Protobuf 연동 방법, 겪은 문제, 확인 방법 |
 | [docs/persistence.md](docs/persistence.md) | 계정(ID/비밀번호)과 농장 저장(MySQL) 설계: 결정, 기본값, 스키마, 저장 규칙, 프로토콜(ID 120~125), 검증과 성능 측정 계획, 작업 순서, P1·P2 구현 결과. P3 진행 중, P4 안 함 |
 | [docs/server-journey.md](docs/server-journey.md) | 서버 시행착오 기록(포트폴리오용): 측정 도구 포화, 결론 철회 두 번, 병목 분해, 입출력 스레드 분리, 버그와 시험의 허점 |

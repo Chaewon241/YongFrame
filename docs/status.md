@@ -18,7 +18,8 @@
 | 계정 P4(저장 켬/끔 부하, 로그인 폭주) | 계획만 있음 | 측정 전 수치 확정과 측정 | [persistence.md](persistence.md) 9절 |
 | 콘텐츠 조각 2: 하루와 잠 | **서버 S0 완료(S0-1~S0-6)**: 시계, 잠, 밤 정산, 시작 집, 프로토콜 116~119, 농장 시계 저장(마이그레이션 004, 인메모리로 시험), `--bench-day-ticks`, `game_client`의 `/sleep`·`/wake`·`/clock`, 부하 생성기의 밤 정산 대응, 변형 검증 37가지(35 잡음, 1 시험 보강 뒤 잡음, 1 동등 변형), 문서(stage4.md, persistence.md, unreal-client.md 기준 바이트) | 실제 MySQL 시험과 밤 정산 비용 측정(사용자), Unreal S1~S3(지금의 Unreal `build` 시험은 5초 완공을 기다려서 S1에서 고쳐야 한다: [unreal-client.md](unreal-client.md) "하루와 잠") | [content-day.md](content-day.md) 13절 |
 | 콘텐츠 조각 2.5: 맵 여러 개 | **설계 완료**(구현 전) | 조각 2가 끝난 뒤 구현 | [content-maps.md](content-maps.md) |
-| 콘텐츠 조각 3~5(농사, 경제, 제작과 도구 강화) | 기획만 있음 | 조각마다 구현 전 상세 설계 | [game-plan.md](game-plan.md), [content-roadmap.md](content-roadmap.md) |
+| 콘텐츠 조각 3: 아이템 일반화와 농사 | **설계 완료**(구현 전) | 조각 2.5가 끝난 뒤 구현 | [content-farming.md](content-farming.md) |
+| 콘텐츠 조각 4~5(경제, 제작과 도구 강화) | 기획만 있음 | 조각마다 구현 전 상세 설계 | [game-plan.md](game-plan.md), [content-roadmap.md](content-roadmap.md) |
 
 ## 2. 지금의 숫자
 
@@ -36,10 +37,10 @@
 
 | 종류 | 사용 중 | 다음 |
 | --- | --- | --- |
-| 메시지 ID | 1~2(Ping), 10~13, 20~22, 30~31, 40(채팅), 100~108, 110~119(게임), 120~125(계정). 109는 비어 있음 | **126**은 조각 2.5의 `MapEntered`로 예약 |
-| 게임 결과 코드 `GameResult` | 0~22 | 조각 2.5는 새 코드를 만들지 않는다 |
-| `RoomState` 필드 | 1~9 | 10, 11은 조각 2.5에서 쓸 예정 |
-| 마이그레이션 | 001~004(004 `farm_clock`은 조각 2 S0-3). 사용자 PC의 운영 DB에는 `db_migrate`로 004를 적용해야 `--storage mysql`의 농장 열기가 된다 | 005 |
+| 메시지 ID | 1~2(Ping), 10~13, 20~22, 30~31, 40(채팅), 100~108, 110~119(게임), 120~125(계정). 109는 비어 있음 | **126**은 조각 2.5의 `MapEntered`, **127~129**는 조각 3(`FarmActionRequest`, `FarmActionResponse`, `TileUpdate`)으로 예약 |
+| 게임 결과 코드 `GameResult` | 0~22 | 조각 2.5는 새 코드를 만들지 않는다. **23~27**은 조각 3으로 예약 |
+| `RoomState` 필드 | 1~9 | 10, 11은 조각 2.5, 12, 13은 조각 3에서 쓸 예정. 조각 2.5의 `MapState`(1~4)에 조각 3이 5를 더한다 |
+| 마이그레이션 | 001~004(004 `farm_clock`은 조각 2 S0-3). 사용자 PC의 운영 DB에는 `db_migrate`로 004를 적용해야 `--storage mysql`의 농장 열기가 된다 | 005는 조각 3(`farm_items`, `farm_tiles`, 옛 `wood`/`stone` 옮기기)으로 예약 |
 
 ## 3. 지금 진행 중인 일
 
