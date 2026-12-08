@@ -16,7 +16,7 @@
 | 계정과 농장 저장 P1, P2(서버) | **구현과 인메모리 시험 완료** | 실제 MySQL 시험 `account_mysql_test`(**사용자가 실행**), P4 측정 | [persistence.md](persistence.md) |
 | 계정 P3(Unreal 로그인 화면) | C++, 커맨들릿 시험, 위젯 에셋 완료. **PIE 확인 진행 중** | PIE 확인 마무리(사용자) | [unreal-client.md](unreal-client.md) "계정과 로그인 (Unreal)" |
 | 계정 P4(저장 켬/끔 부하, 로그인 폭주) | 계획만 있음 | 측정 전 수치 확정과 측정 | [persistence.md](persistence.md) 9절 |
-| 콘텐츠 조각 2: 하루와 잠 | **서버 S0 완료(S0-1~S0-6)**: 시계, 잠, 밤 정산, 시작 집, 프로토콜 116~119, 농장 시계 저장(마이그레이션 004, 인메모리로 시험), `--bench-day-ticks`, `game_client`의 `/sleep`·`/wake`·`/clock`, 부하 생성기의 밤 정산 대응, 변형 검증 37가지(35 잡음, 1 시험 보강 뒤 잡음, 1 동등 변형), 문서(stage4.md, persistence.md, unreal-client.md 기준 바이트) | 실제 MySQL 시험과 밤 정산 비용 측정(사용자), Unreal S1~S3(지금의 Unreal `build` 시험은 5초 완공을 기다려서 S1에서 고쳐야 한다: [unreal-client.md](unreal-client.md) "하루와 잠") | [content-day.md](content-day.md) 13절 |
+| 콘텐츠 조각 2: 하루와 잠 | **서버 S0 완료(S0-1~S0-6), Unreal S1(C++와 커맨들릿 시험)과 S2(에디터 에셋) 완료**: 시계, 잠, 밤 정산, 시작 집, 프로토콜 116~119, 농장 시계 저장(마이그레이션 004, 인메모리로 시험), `--bench-day-ticks`, `game_client`의 `/sleep`·`/wake`·`/clock`, 부하 생성기의 밤 정산 대응, 변형 검증 37가지(35 잡음, 1 시험 보강 뒤 잡음, 1 동등 변형), 문서(stage4.md, persistence.md, unreal-client.md 기준 바이트). Unreal S1: 시계/잠/새 날, 보간 초기화, F 키, 시작 집 액터, "내일 완공", HUD 선택 위젯, 새 시험 모드 3개와 `build` 시험 고침, 변형 검증 17가지(16 잡음, 1 시험 보강 뒤 잡음) | 실제 MySQL 시험과 밤 정산 비용 측정(사용자), Unreal S3(PIE, 사용자). "내일 완공" 한글 글자가 보이는지 확인 필요 | [content-day.md](content-day.md) 13절, [unreal-client.md](unreal-client.md) "하루와 잠 (Unreal)" |
 | 콘텐츠 조각 2.5: 맵 여러 개 | **설계 완료**(구현 전) | 조각 2가 끝난 뒤 구현 | [content-maps.md](content-maps.md) |
 | 콘텐츠 조각 3: 아이템 일반화와 농사 | **설계 완료**(구현 전) | 조각 2.5가 끝난 뒤 구현 | [content-farming.md](content-farming.md) |
 | 콘텐츠 조각 4: 경제 | **설계 완료**(구현 전) | 조각 3이 끝난 뒤 구현 | [content-economy.md](content-economy.md) |
@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | 서버 `ctest`(Debug) | **685개 등록, 648개 통과, 37개 건너뜀(MySQL 대상, 비밀번호 없음), 실패 0** | 조각 2 S0-5 뒤 ([content-day.md](content-day.md) 13절) |
 | 실제 MySQL 시험 | `chat_mysql_test` 13개 통과(사용자 확인). `account_mysql_test`(계정, 농장, 농장 시계)는 **아직 실행하지 않음** | |
-| Unreal `GameClientSpike` | 계정 5모드 111건(`ui` 42, `account` 46, `subsystem-account` 11, `garbage-login` 7, `login-fake` 5)과 기존 10모드 통과 | P3 S1 뒤 ([unreal-client.md](unreal-client.md)) |
+| Unreal `GameClientSpike` | **18모드 464건, 실패 0**: `ui` 42, `interp` 21, `buildrules` 29, `real` 53, `subsystem` 19, `gather` 40, `subsystem-gather` 25, `build` 45, `account` 46, `subsystem-account` 11, `garbage` 7, `fake` 7, `subsystem-fake` 6, `garbage-login` 7, `login-fake` 5, `dayrules` 36, `day-golden` 20, `day` 45(`day`는 서버를 `--bench-day-ticks 200`으로) | 조각 2 Unreal S1 뒤 ([unreal-client.md](unreal-client.md) "하루와 잠 (Unreal)") |
 | 게임 부하 최대 합격 방 수 | 분리 이전 서버 450~500개(측정일에 따라 다름, 확정 아님), `--io-threads 2` 600개, `4` 700개(상한 미측정) | [stage4.md](stage4.md), results/stage4/io-threads.md |
 | 저장을 켠 구성의 성능 | **측정한 적 없음**(P4) | |
 
@@ -47,7 +47,7 @@
 
 | 일 | 누가 | 다음 단계 |
 | --- | --- | --- |
-| 조각 2 Unreal S1(C++) | 다음 세션(Windows, 에디터를 닫고) | [content-day.md](content-day.md) 9절 16, 10절. 기존 `build` 시험의 5초 완공 기대를 밤 정산 기준으로 고치는 것부터 |
+| 조각 2 Unreal S3(PIE) | 사용자 | [content-day.md](content-day.md) 완료 기준 17. 순서는 [unreal-client.md](unreal-client.md) "하루와 잠 (Unreal)"의 S3 목록 |
 | P3 PIE 확인 | 사용자 | 로그인, 가입, 농장 열기, 복원된 인벤토리 표시 |
 
 ## 4. 사용자가 해야 하는 일
@@ -55,7 +55,7 @@
 에이전트가 할 수 없는 일이다(비밀번호, 에디터 화면, 측정 PC).
 
 1. `db_migrate`(004 적용)와 `account_mysql_test` 실행(비밀번호는 환경변수로, 채팅 창에 쓰지 않는다). 계정, 농장, 농장 시계(`farm_clock_test`, 서버를 껐다 켜도 날과 시각 복원) 시험이 들어 있다.
-2. P3 PIE 확인 마무리.
+2. P3 PIE 확인 마무리. 조각 2 S3 PIE 확인("내일 완공" 한글 글자 포함).
 3. 채집과 집 짓기의 에디터 에셋과 PIE 확인이 실제로 끝났는지 확인하고, 끝났으면 [stage4-gather.md](stage4-gather.md)와 [content-roadmap.md](content-roadmap.md)의 상태 줄을 고치게 한다.
 4. 측정 실행(Windows, Release): 조각 2 완료 기준 12(밤 정산 비용, `powershell -ExecutionPolicy Bypass -File results\stage4\run-night-cost.ps1`로 준비됨), P4(저장 켬/끔, 아직 계획만), 조각 2.5 완료 기준 13(맵, 구현 뒤).
 5. GitHub에 남은 세션 브랜치 `claude/peaceful-mccarthy-lsm5ju` 삭제(`main`과 같은 내용, 이 환경에서는 원격 브랜치 삭제가 막혀 있었다).
@@ -91,4 +91,4 @@
 
 ## 8. 다음 순서 (사용자가 정한 것)
 
-조각 2(하루와 잠) 서버 마무리 → 조각 2 Unreal S1~S3 → **조각 2.5(맵 여러 개)** → 조각 3(아이템 일반화와 농사) → 조각 4(경제) → 조각 5(제작과 도구 강화) → 조각 6(다듬기). 조각마다 S0 서버 → S1 Unreal C++ → S2 MCP 에셋 → S3 사람의 PIE 확인 순서다.
+조각 2(하루와 잠) 서버 마무리 → 조각 2 Unreal S1, S2(완료) → **조각 2 Unreal S3(PIE)** → 조각 2.5(맵 여러 개) → 조각 3(아이템 일반화와 농사) → 조각 4(경제) → 조각 5(제작과 도구 강화) → 조각 6(다듬기). 조각마다 S0 서버 → S1 Unreal C++ → S2 MCP 에셋 → S3 사람의 PIE 확인 순서다.

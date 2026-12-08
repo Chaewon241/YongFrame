@@ -109,12 +109,12 @@ build\windows-local\Release\game_server.exe --port 17777 --log-level debug --sta
 
 자원 채집(107, 108, 112, `RoomState.nodes`, 결과 코드 9~12)의 규칙은 [stage4-gather.md](stage4-gather.md)가 기준이고, Unreal 쪽 구현은 아래 "자원 채집 (Unreal)" 절이다. 집 짓기(113~115, `RoomState.structures`, 결과 코드 13~17)와 이동 충돌은 [content-roadmap.md](content-roadmap.md)가 기준이고 Unreal 쪽은 "집 짓기 (Unreal)" 절이다.
 
-**하루와 잠(콘텐츠 조각 2, 서버 완료, Unreal은 S1에서 구현):** 규칙은 [content-day.md](content-day.md)가 기준이다. Unreal 쪽 설계는 그 문서 10절이다. 클라이언트가 알아야 할 것:
+**하루와 잠(콘텐츠 조각 2, 서버 완료, Unreal C++(S1) 완료, 아래 "하루와 잠 (Unreal)" 절):** 규칙은 [content-day.md](content-day.md)가 기준이다. Unreal 쪽 설계는 그 문서 10절이다. 클라이언트가 알아야 할 것:
 
 - 방 상태(`RoomState`)에 `clock`(7), `landmarks`(8, 지금은 시작 집 하나: 중심 (2500, 2850), 400 x 300 cm), `sleeping_player_ids`(9)가 더해졌다. 시각은 클라이언트가 계산한다: 게임 분 = `day_start_minute + (스냅샷 tick - day_start_tick) / ticks_per_game_minute`. `day_start_tick`은 **음수일 수 있는 int64**다(저장된 농장을 열 때).
 - `DayStarted`를 받으면 모두 아침 위치(자기 시작 칸)로 순간이동한 스냅샷이 바로 뒤따른다. **보간을 초기화**해야 미끄러지듯 그리지 않는다. 그 틱의 순서는 `DayStarted` → `WorldSnapshot` → `ResourceUpdate` → `StructureUpdate` → `SleepUpdate`다.
 - 잠든 동안 보낸 `MoveInput`은 서버가 통째로 버린다(`last_input_seq`도 그대로). 채집과 건설은 `GAME_SLEEPING`(22)이다.
-- **지금의 Unreal 클라이언트와 커맨들릿 시험이 기대하는 것과 달라진 점(S1에서 고칠 것, 실행해 확인하지는 않았다):** 집은 5초 뒤가 아니라 다음 밤 정산에 완공되므로 `build` 모드의 "건설 중 → 약 5초 뒤 완공 알림"은 지금 서버에서 오지 않는다(`--bench-day-ticks`로 짧은 하루를 주거나 잠으로 넘겨야 한다). 노드 재생도 30초가 아니라 밤이다. 시작 집 자리(x 2300~2700, y 2700~3000)에는 지을 수 없고 걸어 들어갈 수 없다. `ready_tick`을 진행률로 쓰고 있었다면 고쳐야 한다(건설 중이면 0). 117~119를 모르는 클라이언트는 기본 하루(10분)가 지나면 `DayStarted`를 받는다.
+- **조각 2 이전의 Unreal 클라이언트와 시험이 기대하던 것과 달라진 점(S1에서 고쳤다):** 집은 5초 뒤가 아니라 다음 밤 정산에 완공된다. 노드 재생도 30초가 아니라 밤이다. 시작 집 자리(x 2300~2700, y 2700~3000)에는 지을 수 없고 걸어 들어갈 수 없다. `ready_tick`은 건설 중이면 0이라 진행률에 쓸 수 없다. 117~119를 모르는 클라이언트도 기본 하루(10분)가 지나면 `DayStarted`를 받는다(모르는 ID라 무시된다). 기존 시험 중 `build`만 5건 깨졌고 고친 내용은 "하루와 잠 (Unreal)" 절에 있다.
 
 - 방 코드는 숫자 6자리 **문자열**이다(`"000042"`처럼 앞자리가 0일 수 있다). 정수로 바꾸지 않는다.
 - 위치 단위는 센티미터(Unreal과 같음), 맵은 5,000 x 5,000 cm이고 원점은 한쪽 모서리다. 이동 속도 360 cm/s(처음에는 300), 최대 4명, 틱 20 Hz는 **임의로 정한 기본값**이다(`PlayConfig`).
@@ -309,7 +309,7 @@ build\windows-local\Release\game_server.exe --port 18320 --log-level info --stat
 | `AYongPlayerController` | 내 위치에서 150 cm 안의 가장 가까운 살아 있는 노드를 목표로 고르고, `E`를 누르고 있으면 0.55초마다 채집을 요청한다(서버 허용 거리는 200 cm, 쿨다운 0.5초) |
 | `UYongHudWidget` | 선택 위젯 `WoodText`, `StoneText`, `HintText`(`BindWidgetOptional`, 없어도 컴파일된다). 거부 문구(너무 멂, 고갈)는 2초만 `StatusText`에 보인다. 쿨다운 거부는 띄우지 않는다 |
 
-**시험(`GameClientSpike`):** `gather`(40건, 진짜 서버에 `FGameClient` 셋: 방 만들기 응답의 노드 50개와 종류, 시작 위치에서 `TooFar`와 `NodeNotFound`, 가까운 나무까지 **실제로 걸어가** 치기, 목재 증가, 방 사람 모두의 체력 변화, 쿨다운 거부, 쿨다운을 지킨 연속 채집과 고갈, `NodeDepleted`, 돌의 석재, 늦은 입장자가 고갈 상태를 받음, 나가면 인벤토리와 노드가 비워짐), `subsystem-gather`(25건: 같은 흐름을 서브시스템으로, 가장 가까운 노드 찾기의 경계와 "번호가 낮은 쪽이 아니라 가까운 쪽" 선택 포함). 서버 재생(30초)은 서버 쪽 시험이 확인하므로 여기서는 기다리지 않는다. 서버는 기본 설정이면 되고(`game_server.exe --port N`) 특별한 옵션이 없다.
+**시험(`GameClientSpike`):** `gather`(40건, 진짜 서버에 `FGameClient` 셋: 방 만들기 응답의 노드 50개와 종류, 시작 위치에서 `TooFar`와 `NodeNotFound`, 가까운 나무까지 **실제로 걸어가** 치기, 목재 증가, 방 사람 모두의 체력 변화, 쿨다운 거부, 쿨다운을 지킨 연속 채집과 고갈, `NodeDepleted`, 돌의 석재, 늦은 입장자가 고갈 상태를 받음, 나가면 인벤토리와 노드가 비워짐), `subsystem-gather`(25건: 같은 흐름을 서브시스템으로, 가장 가까운 노드 찾기의 경계와 "번호가 낮은 쪽이 아니라 가까운 쪽" 선택 포함). 서버 재생은 여기서 기다리지 않는다(조각 2부터 재생은 밤 정산이고 `day` 모드가 확인한다). 서버는 기본 설정이면 되고(`game_server.exe --port N`) 특별한 옵션이 없다.
 
 **아직 시험하지 못한 것:** 노드 액터, 게임 모드의 노드 동기화, 컨트롤러의 `E` 입력과 목표 선택, HUD 표시는 컴파일만 확인했다(월드가 필요하다). 에디터 쪽 에셋(`BP_ResourceTree`, `BP_ResourceRock`, `WBP_HUD`의 새 위젯)은 MCP 세션이 만들고, PIE에서 사람이 확인한다.
 
@@ -320,17 +320,129 @@ build\windows-local\Release\game_server.exe --port 18320 --log-level info --stat
 | 클래스 | 역할 |
 | --- | --- |
 | `FGameClient` | `BuildHouse(X, Y)`, 건설 응답(`OnBuildResult`: 결과, 구조물 번호, 내 인벤토리), 구조물 변화(`OnStructuresChanged`), 방 상태의 `Structures`(번호가 같으면 갱신, 없으면 추가). 나가거나 끊기면 비워지고, 방 밖에서 도착한 응답/알림은 버린다 |
-| `YongBuild`(`YongBuildRules.*`) | 서버 규칙을 그대로 따라 한 순수 함수: `SnapToGrid`, `Evaluate`(너무 멂 → 맵 밖/겹침 → 자원 부족, 서버와 같은 순서), `Describe`. 값(집 300x300 cm, 격자 100, 거리 500, 목재 20/석재 10, 건설 100틱)은 서버 `PlayConfig`의 복사이며 어긋나면 서버가 기준이다. 보간된(0.1초 늦은) 위치로 계산하므로 경계에서는 서버와 다를 수 있다 |
+| `YongBuild`(`YongBuildRules.*`) | 서버 규칙을 그대로 따라 한 순수 함수: `SnapToGrid`, `Evaluate`(너무 멂 → 맵 밖/겹침 → 자원 부족, 서버와 같은 순서), `Describe`(조각 2부터 시작 집 겹침도 본다). 값(집 300x300 cm, 격자 100, 거리 500, 목재 20/석재 10)은 서버 `PlayConfig`의 복사이며 어긋나면 서버가 기준이다. 보간된(0.1초 늦은) 위치로 계산하므로 경계에서는 서버와 다를 수 있다 |
 | `UYongNetSubsystem` | `BuildHouse`, `GetStructures`, `EvaluatePlacement(마우스 땅 좌표)`(격자로 맞춘 자리와 판정을 돌려줌), 이벤트 `OnBuildResult`, `OnStructuresChanged` |
-| `AYongStructureActor` | 구조물 하나의 표현. 서버 틱 기준 진행률만큼 높이가 자라다가 완료되면 완성 모양. 메시는 발자국에 맞춰 크기가 조정되고 바닥이 지면에 닿는다. 기본 모양은 엔진 큐브이고 `CompleteMesh`/`BuildingMesh`로 바꾼다. 충돌 없음 |
+| `AYongStructureActor` | 구조물 하나의 표현. 건설 중이면 낮은 모양과 "내일 완공" 글자, 완료되면 완성 모양(조각 2 전에는 서버 틱 기준 진행률만큼 자랐다). 메시는 발자국에 맞춰 크기가 조정되고 바닥이 지면에 닿는다. 기본 모양은 엔진 큐브이고 `CompleteMesh`/`BuildingMesh`로 바꾼다. 충돌 없음 |
 | `AYongBuildGhost` | 건설 미리보기. 지을 수 있으면 `ValidMaterial`(초록), 없으면 `InvalidMaterial`(빨강). 비워 두면 엔진 기본 머티리얼에 색 값을 넣어 본다 |
 | `AYongRoomGameMode` | `HouseClass`, `BuildGhostClass`로 구조물 액터를 만들고 서버 틱과 완료를 반영한다. `ShowBuildGhost`로 미리보기를 켜고 끈다 |
 | `AYongPlayerController` | `B`로 건설 모드를 켜고 끈다. 켜면 마우스가 가리키는 땅(Z = 0 평면)의 격자 중심에 미리보기가 따라가고, **왼쪽 클릭**으로 짓고(클라이언트가 지을 수 있다고 볼 때만 요청), **오른쪽 클릭이나 B**로 취소한다. 건설이 성공하면 자동으로 꺼진다 |
 | `UYongHudWidget` | 선택 위젯 `BuildCostText`(평소 비용, 건설 모드에서는 지금 자리의 판정 문구), `BuildHintText`(건설 모드 안내). 건설 결과 문구를 `StatusText`에 2초 보인다 |
 
-**시험(`GameClientSpike`):** `buildrules`(25건, 서버 불필요: 격자, 거리 경계 500 cm, 맵 경계, 구조물/노드/플레이어 겹침, 닿기만 하는 경계, 비용, 판정 순서), `build`(35건, 진짜 서버에 서브시스템 셋: 자원 없을 때 거부, **가까운 나무와 돌까지 실제로 걸어가 목재 20, 석재 10을 모으고**, 클라이언트가 지을 수 있다고 본 자리에 서버도 짓게 하는 판정 일치, 거부 코드(자원 부족, 겹침, 너무 멂), 정확한 비용 차감, 건설 중 → 약 5초 뒤 완공 알림, 집 한가운데로 걸어도 **몸이 발자국 안으로 들어가지 못함**, 늦은 입장자가 완공된 집을 받음, 나가면 비워지고 지은 사람이 나가도 집은 남음). 이 시험은 약 1분 걸린다. `ui`는 새 결과 문구 5개가 서로 다른지도 확인한다.
+**시험(`GameClientSpike`):** `buildrules`(25건, 서버 불필요: 격자, 거리 경계 500 cm, 맵 경계, 구조물/노드/플레이어 겹침, 닿기만 하는 경계, 비용, 판정 순서), `build`(35건, 진짜 서버에 서브시스템 셋: 자원 없을 때 거부, **가까운 나무와 돌까지 실제로 걸어가 목재 20, 석재 10을 모으고**, 클라이언트가 지을 수 있다고 본 자리에 서버도 짓게 하는 판정 일치, 거부 코드(자원 부족, 겹침, 너무 멂), 정확한 비용 차감, 건설 중 → 완공 알림(조각 2부터는 둘이 잠들어 밤 정산으로 넘긴다, 45건), 집 한가운데로 걸어도 **몸이 발자국 안으로 들어가지 못함**, 늦은 입장자가 완공된 집을 받음, 나가면 비워지고 지은 사람이 나가도 집은 남음). 이 시험은 약 1분 걸린다. `ui`는 새 결과 문구 5개가 서로 다른지도 확인한다.
 
 **아직 시험하지 못한 것:** 구조물 액터와 미리보기의 모양, 건설 모드의 마우스 입력(땅 좌표 계산, 클릭), HUD 표시는 컴파일만 확인했다(월드와 창이 필요). 에디터 에셋과 PIE 확인은 MCP 작업 뒤에 사람이 한다.
+
+## 하루와 잠 (Unreal)
+
+서버 규칙과 완료 기준은 [content-day.md](content-day.md)다(Unreal 설계는 10절, 자동 시험 기준은 9절 16). **C++ 구현과 커맨들릿 시험(S1), 에디터 에셋(S2)은 끝났고, 사람의 PIE 확인(S3)이 남았다.** 서버 코드는 고치지 않았고, 서버가 설계와 다르게 움직이는 곳은 찾지 못했다.
+
+| 클래스 | 역할 |
+| --- | --- |
+| `FGameClient` | `Sleep(bool)`(116), 잠 응답(`OnSleepResult`: 결과, 잠든 상태), 잠든 사람 알림(`OnSleepStateChanged`: 목록, 틱), 새 날(`OnDayStarted`: 시계, 틱, 강제 여부). 상태 `GetClock()`(`FGameDayClock`, `DayStartTick`은 **int64**라 음수를 그대로 읽는다), `IsSleeping()`, `GetSleepingPlayers()`, `GetLandmarks()`. 결과 코드 `SleepTooFar`(21), `Sleeping`(22). 잠든 동안 `SendMove`는 보내지 않고 입력 번호도 올리지 않는다(서버가 어차피 버린다). `SleepUpdate`는 목록을 통째로 바꾸고 내 번호가 있으면 잠든 상태다. `DayStarted`는 시계를 바꾸고 잠든 사람을 비운다. 방 밖에서 도착한 것은 버리고, 나가기/끊김/새 방에서 잠든 상태를 푼다 |
+| `FGameSnapshotInterpolator` | `ResetPositions()`: 받은 스냅샷을 비운다. 서버 시계와의 차이(offset)는 남긴다(새 날에도 틱은 이어지므로) |
+| `UYongNetSubsystem` | 블루프린트용 `Sleep`, `GetDay`, `GetGameMinute`(마지막 스냅샷 틱으로 계산, 스냅샷 전이면 그날 시작 분), `GetClockText`, `GetClock`, `IsSleeping`, `GetSleepingCount`, `GetSleepingPlayerIds`, `GetLandmarks`, `CanSleepHere`. 이벤트 `OnSleepResult`, `OnSleepStateChanged`, `OnDayStarted`(+ C++용 `Native…`). `DayStarted`를 받으면 **보간을 초기화한 뒤** 이벤트를 알린다(바로 뒤따르는 아침 스냅샷이 미끄러지지 않고 그대로 그려진다) |
+| `YongUi::`(`YongUiHelpers.*`) | `GameMinuteAt`(그날 시작 틱부터 센다. 시계보다 앞선 틱은 경과 0, 분당 틱 0은 1로 본다), `FormatClock(날, 분)`(`1일차 06:00`, 24시간을 넘긴 새벽은 `01:59`), `CanSleepNear(위치, 구조물, 고정 물체)`(서버와 같은 double 계산, 경계 150 cm 포함, 시작 집과 **완공된** 집만), `FormatSleepStatus`(`잠든 사람 1/2`), `StructureStatusText`(`내일 완공`), `DecideSleepKey`(F 키 판단), `SleepHintText`, 결과 문구 21/22. 고갈 문구는 "밤이 지나면 다시 자랍니다"로 바꿨다 |
+| `YongBuild`(`YongBuildRules.*`) | `Evaluate`가 고정 물체도 받아 시작 집과 겹치면 `OverlapsLandmark`("시작 집과 겹칩니다.")다. 서버처럼 구조물 다음에 본다. 옛 `BuildTicks`(100틱)를 지웠다 |
+| `AYongStructureActor` | 진행률로 자라던 것을 없앴다. 건설 중이면 낮은 모양(높이 40%)과 머리 위 글자 "내일 완공"(`StatusLabel`, `TextRenderComponent`, 탑뷰에서 읽히게 눕힘), 완공이면 완성 모양이다. `ready_tick`을 쓰지 않는다(건설 중이면 0) |
+| `AYongLandmarkActor`(새) | 고정 물체 하나(지금은 시작 집)의 표현. 발자국에 맞춘 메시(기본 큐브, `LandmarkMesh`로 바꾼다), **충돌 없음**(판정은 서버). 블루프린트 이벤트 `OnLandmarkInitialized` |
+| `AYongRoomGameMode` | `FarmhouseClass`(비우면 `AYongLandmarkActor`)로 방 상태의 고정 물체를 방마다 한 번 만든다. `DayStarted`에 플레이어 액터와 카메라를 아침 위치로 바로 옮기고(`PrepareTeleport`, `SnapToTarget`) 화면을 검게 했다가 `NewDayFadeSeconds`(기본 1초) 동안 밝힌다. 조명 회전은 하지 않았다(선택) |
+| `AYongPlayerController` | `F`: 깨어 있고 집 앞이면 잠자기, 잠들어 있으면 어디서든 깨어나기(서버가 최종 판정). 잠들 때 건설 모드를 끈다. 잠든 동안 이동 입력, 채집, 건설을 하지 않는다. 잠 상태나 날이 바뀌면 "마지막으로 보낸 방향"을 잊는다(안 그러면 새 날에 같은 방향 키를 누르고 있어도 다시 보내지 않아 아침 위치에 멈춰 있었다) |
+| `UYongHudWidget` | 선택 위젯 `ClockText`(날과 시각), `SleepStatusText`(`잠든 사람 1/2`, 아무도 안 자면 빈 문장), `SleepHintText`(`F: 잠자기`/`F: 깨어나기`, 잘 수 없는 곳이면 빈 문장). 매 틱 갱신한다. 잠 거부 문구는 `StatusText`에 2초, 새 날은 "N일차 아침입니다."를 3초 보인다 |
+
+**시험(`GameClientSpike`, 에디터를 닫고 실행):**
+
+| 모드 | 상대 | 건수 | 내용 |
+| --- | --- | --- | --- |
+| `dayrules`(새) | 없음 | 36 | 시각 계산(경과 9/10틱, 11,999틱, 새 날 시작 틱 기준, 음수 `day_start_tick`, 시계보다 앞선 틱, 분당 0틱), 표시 문구, 잠 거리(시작 집 면에서 150.0 허용/150.1 거부, 모서리 대각선 150 허용/150.05 거부, 시작 칸 0·1은 거부하고 2·3은 허용, 건설 중인 집 거부, 완공된 집의 경계), F 키 판단, 결과 문구 21/22, 건설 미러의 시작 집 겹침(겹침, 닿기만 함, 목록 비어 있음), 보간기 초기화 |
+| `day-golden`(새) | `Tools/fake_server.py <포트> day-golden` | 20 | 위 "기준 바이트" 표의 값으로: 클라이언트의 잠 요청 바이트 두 가지(가짜 서버가 비교), 음수 `day_start_tick`(varint 10바이트), 시작 집, 방 상태의 잠든 사람, 잠 응답, `SLEEP_TOO_FAR`/`SLEEPING` 매핑, 잠든 동안 이동 입력을 보내지 않음, 강제 `DayStarted`와 그 알림 순간의 잠든 사람(비어 있음), 빈 `SleepUpdate`, 건설 중 `ready_tick` 0 |
+| `day`(새) | 진짜 서버 `--bench-day-ticks 200`(하루 10초) | 45 | 서브시스템 셋(alice, bob, carol)으로: 새 방 1일차와 시작 집, 시각이 흐름, 시작 칸 0에서 잠 거부(클라이언트 판정도 같음), 집 앞으로 걸어가 잠듦, bob이 받은 잠든 사람과 HUD 문구 "잠든 사람 1/2", 잠든 채 채집은 `Sleeping`, 한 명만 자면 넘어가지 않음, 늦게 들어온 사람의 시계와 잠든 사람, 둘 다 자면 새 날(2일차, 강제 아님, 알림 순간부터 모두 깨어 있음, 각자 시작 칸, 06:00), **새 날 직후 그리는 위치가 아침 위치이고 0.3초 동안 미끄러지지 않음**, 깨어나면 이동 입력을 다시 보냄, 하루 안에 나무 하나를 다 깎고 아무도 자지 않으면 하루 끝에 강제 정산(`forced = true`)과 나무의 재생, 강제 정산 뒤 늦게 들어온 사람의 날과 시각 |
+| `build`(고침) | 진짜 서버(기본 하루) | 39 → 45 | 아래 "고친 기존 시험" |
+
+"지은 집이 다음 날 완공된다"(완료 기준 16)는 `build`가 확인한다. 집 한 채의 자원(목재 20, 석재 10)을 모으는 데 10초 하루보다 오래 걸려서, `day`가 아니라 기본 하루의 `build`에서 둘이 잠들어 넘긴다. 실행은 다른 모드와 같고 `day`만 서버를 `--bench-day-ticks 200`으로 켠다.
+
+```bash
+build\windows-local\Release\game_server.exe --port 18320 --log-level info --stats-interval 0 --bench-day-ticks 200
+```
+
+```bash
+& 'D:\UE_5.8\Engine\Binaries\Win64\UnrealEditor-Cmd.exe' 'D:\UnrealProjects\YongClient\YongClient.uproject' '-run=GameClientSpike' '-mode=day' '-host=127.0.0.1' '-port=18320' '-unattended' '-nullrhi' '-nosplash' '-stdout'
+```
+
+**모드별 건수(전 → 후, 모두 실패 0):** `ui` 42, `interp` 21, `buildrules` 29, `real` 53, `subsystem` 19, `gather` 40, `subsystem-gather` 25, `account` 46, `subsystem-account` 11, `garbage` 7, `fake` 7, `subsystem-fake` 6, `garbage-login` 7, `login-fake` 5는 그대로이고, `build` 39 → 45, 새 모드 `dayrules` 36, `day-golden` 20, `day` 45. 전체 18모드 464건(전에는 15모드 357건). 고치기 전 기준 실행에서는 `build`만 5건 실패했다.
+
+**고친 기존 시험과 이유(`build` 모드):**
+
+| 시험 | 고치기 전 | 이유와 고친 것 |
+| --- | --- | --- |
+| "서버도 NotEnoughResources로 거부" | 실패 | 자원 없이 지어 보는 자리(시작 위치 + (0, 400))가 시작 집과 겹쳐 서버가 `BuildBlocked`를 먼저 돌려줬다(판정 순서상 겹침이 자원 부족보다 먼저). 자리를 시작 위치 + (0, -400)으로 옮겼다 |
+| "완료 예정 틱이 지금부터 약 100틱 뒤" | 실패 | 건설 중 `ready_tick`은 이제 0이다. "건설 중이면 ready_tick은 0"으로 바꿨다 |
+| "약 5초 뒤 완공이 두 사람에게 알려짐" | 실패 | 완공이 밤 정산으로 바뀌었다. "6초(옛 완공 시각 5초)가 지나도 건설 중이고 완공 알림이 없음"을 확인한 뒤, alice와 bob이 시작 집 앞으로 걸어가 잠들고 "모두 잠들면 새 날이 시작됨", "밤 정산에 완공이 두 사람에게 알려짐"을 본다. alice는 지은 집과 시작 집을 피해 (x, 2200) → (2400, 2200) → (2400, 2600)으로 걷는다 |
+| "건설 중, 완공 두 번의 알림" | 실패 | 위와 같은 이유. 밤 정산 뒤에 센다 |
+| "늦게 입장한 사람은 완공된 집을 받음" | 실패 | 완공이 오지 않아서였다. 시험은 그대로이고 밤 정산 뒤에 통과한다 |
+| (새) "완공되면 ready_tick은 완공된 틱" | | 완공 틱이 0보다 크다 |
+
+`build` 시험은 이제 약 80초 걸린다(걸어서 모으기, 걸어서 잠자리로 가기).
+
+**시험 밖에서 찾아 고친 것:** 건설 미리보기의 규칙 미러에 시작 집 겹침이 없어서, 시작 집 위에 초록 미리보기가 뜨고 클릭하면 서버가 거부했을 것이다(`dayrules`의 "건설 미러" 4건으로 시험). 컨트롤러가 새 날 뒤 같은 방향 키를 누르고 있으면 입력을 다시 보내지 않아 아침 위치에 멈춰 있었을 것이다(위 표).
+
+**변형 검증(17가지, 16가지 잡음, 1가지 시험 보강 뒤 잡음):** 코드를 일부러 망가뜨리고 → 에디터 타깃을 빌드하고 → 관련 모드를 돌리고 → 되돌렸다. 끝나고 원래 코드로 다시 빌드했다.
+
+| 번호 | 변형 | 결과 | 잡은 모드(시험 일부) |
+| --- | --- | --- | --- |
+| U01 | `DayStarted`에 보간 초기화 누락 | 잡음 | `day`("새 날 직후 그리는 위치가 바로 아침 위치", "0.3초 동안 아침 위치에 머묾") |
+| U02 | 시각 계산에서 `day_start_tick` 무시 | 잡음 | `dayrules`(새 날 시작 틱 기준, 음수 시작), `day`(새 날의 시각 06:00) |
+| U03 | 음수 `day_start_tick`을 0으로 자름 | 잡음 | `day-golden`(음수 그대로 읽음, 월드 틱 0의 시각 14:20) |
+| U04 | 잠든 사람 수를 내 잠 상태로 셈 | 잡음 | `day`(bob이 보는 잠든 사람 수 1, HUD 문구 "잠든 사람 1/2") |
+| U05 | 잠든 동안 이동 입력 전송 | 잡음 | `day-golden`(가짜 서버가 기대하지 않은 바이트를 받음), `day` |
+| U06a | 결과 코드 21/22 매핑 뒤바뀜(`FGameClient`) | 잡음 | `day-golden`, `day` |
+| U06b | 결과 코드 21/22 매핑 뒤바뀜(서브시스템) | 잡음 | `day`(멀면 `SleepTooFar`, 잠든 채 채집 `Sleeping`) |
+| U07 | `CanSleepNear` 경계 150.0 제외(`<=`를 `<`로) | 잡음 | `dayrules`(면에서 150.0, 모서리 대각선 150) |
+| U08 | 건설 중인 집도 잘 곳으로 봄 | 잡음 | `dayrules` |
+| U09 | `SleepUpdate` 미반영 | 잡음 | `day-golden`, `day`(bob이 받은 목록 [alice]) |
+| U10a | 방 상태의 시계 미반영(늦은 입장자) | 잡음 | `day-golden`, `day` |
+| U10b | 방 상태의 잠든 사람 미반영(늦은 입장자) | 잡음 | `day-golden`, `day` |
+| U11 | `DayStarted`에서 잠 상태를 풀지 않음 | **처음에 살아남음 → 시험 보강 뒤 잡음** | `day-golden`, `day`(아래) |
+| U12 | F 키: 잠든 사람이 F를 누르면 다시 잠자기 | 잡음 | `dayrules` |
+| U13 | 구조물 글자: 완공이어도 "내일 완공" | 잡음 | `dayrules` |
+| U14 | 건설 미러에서 시작 집 겹침을 뺌 | 잡음 | `dayrules`(겹침, 아래쪽 50 cm 겹침) |
+| U15 | `DayStarted`가 시계를 바꾸지 않음 | 잡음 | `day-golden`, `day` |
+
+**U11이 처음에 살아남은 이유:** 서버는 잠든 사람이 있던 날을 정산하면 같은 틱에 빈 `SleepUpdate`를 `DayStarted` 바로 뒤에 보낸다. 그래서 `DayStarted`에서 잠 상태를 풀지 않아도 다음 메시지에서 결국 맞아지고, 기존 시험은 그 뒤의 상태만 봤다. 틀린 상태는 `OnDayStarted`를 처리하는 그 순간에 보인다. 게임 모드(카메라, 페이드)와 HUD("N일차 아침입니다.")가 바로 그때 상태를 읽으므로, 이 차이는 동등 변형이 아니다. 알림 순간의 상태를 기록하는 시험 두 개를 더했다: `day-golden` "새 날 알림을 받는 순간 이미 잠든 사람이 비워짐(뒤따르는 SleepUpdate 전)"과 `day` "새 날 알림을 받는 순간(HUD와 게임 모드가 읽는 때) 이미 깨어 있고 잠든 사람이 0명". U11을 다시 심어 둘 다 실패하는 것을 확인했다. 전체 실행은 그 뒤에 다시 했다(18모드 실패 0).
+
+**시험 로그의 괄호 값:** `Check(조건, 이름, 자세히)`에서 C++ 인자 평가 순서가 정해져 있지 않아(MSVC는 오른쪽부터 계산), 조건 안에서 기다리거나 출력 인자를 채우는 시험 몇 개가 괄호 값을 조건보다 먼저 계산해 "그림 0.0, 0.0"처럼 찍혔다. 판정은 맞았고 표시만 틀렸다. 조건을 먼저 `bool`로 계산하게 고쳤다.
+
+**아직 시험하지 못한 것:** 컨트롤러의 F 입력과 잠든 동안의 입력 차단, HUD 표시, 새 날 페이드와 카메라 이동, 시작 집 액터, 구조물 액터의 "내일 완공" 글자는 컴파일만 확인했다(월드와 창이 필요). F 키 판단(`DecideSleepKey`)과 문구 함수는 `dayrules`가 시험한다. `TextRenderComponent`의 기본 글꼴이 한글을 그리지 못할 수 있다(S2에서 확인하고 필요하면 한글 글꼴을 지정한다).
+
+**에디터 쪽(S2, 완료, MCP로 했다):**
+
+| 에셋 | 한 일 |
+| --- | --- |
+| `BP_Farmhouse`(새, `Blueprints/`) | 부모 `AYongLandmarkActor`. Kenney 메시에 집 모양이 없어 `LandmarkMesh`는 기본 큐브 그대로이고, `Mesh` 컴포넌트에 집과 같은 `M_House` 머티리얼을 넣었다(메시가 빈 컴포넌트에는 머티리얼이 저장되지 않아 `staticMesh`를 큐브로 먼저 지정). 레벨에는 놓지 않았다 |
+| `BP_YongRoomGameMode` | `FarmhouseClass` = `BP_Farmhouse_C`(이전에는 C++ 기본값 `AYongLandmarkActor`). `NewDayFadeSeconds`는 1초 그대로 |
+| `WBP_HUD` | `RootCanvas`에 TextBlock 세 개(모두 변수): `ClockText`(위 가운데, 위에서 16, 24pt 굵게, 검은 외곽선), `SleepStatusText`(그 아래 54, 16pt, 옅은 파랑), `SleepHintText`(아래 가운데, 바닥에서 32, 18pt). 모두 자동 크기, 가운데 정렬. 배경 상자 없이 외곽선으로 읽히게 했다. 디자이너용 기본 글자는 C++가 매 틱 덮어쓴다. 기존 위젯은 건드리지 않았다 |
+
+블루프린트 셋을 컴파일하고(`WBP_HUD` 컴파일 성공) 세 에셋만 저장했다. 저장 뒤 위젯 트리와 기본값을 다시 읽어 이름, 타입, 변수 여부, `FarmhouseClass` 값을 확인했다. 입력 매핑은 만들지 않았다(C++ 기본값 `F`).
+
+**"내일 완공" 글자(확인 못 함, S3에서 볼 것):** 구조물 블루프린트(`BP_House`)의 `StatusLabel` 글꼴은 엔진 기본 `RobotoDistanceField`다. 이 글꼴은 미리 구운(offline) 라틴 문자 글꼴이라 한글이 보이지 않을 가능성이 높다. 엔진에는 한글이 든 offline 글꼴이 없고, `TextRenderComponent`는 UMG처럼 대체 글꼴을 쓰지 않는다. MCP로는 블루프린트의 그림을 찍을 수 없어 확인하지 못했다(확인하려고 글자를 잠시 바꿨다가 되돌렸고 `BP_House`는 저장하지 않았다). PIE에서 글자가 안 보이면 고칠 방법은 둘이다. (1) C++에서 `StatusLabel`을 UMG 위젯 컴포넌트로 바꾼다(UMG는 한글 대체 글꼴을 쓴다, 에디터를 닫고 빌드). (2) 에디터에서 한글 글꼴(예: 맑은 고딕)로 "내일완공" 글자만 구운 offline 글꼴 에셋을 만들어 지정한다. 집의 건설 중 모양(낮은 상자)은 글자와 상관없이 보인다.
+
+**원래 지시(S2 목록):**
+
+1. `BP_Farmhouse`: 부모 `AYongLandmarkActor`의 블루프린트 자식. `LandmarkMesh`에 집 모양 메시를 지정한다(비워 두면 큐브). 레벨에 손으로 놓지 않는다(게임 모드가 방 상태로 만든다).
+2. `BP_YongRoomGameMode`의 `FarmhouseClass`를 `BP_Farmhouse`로. 필요하면 `NewDayFadeSeconds`를 조정한다.
+3. `WBP_HUD`에 TextBlock 세 개를 이름 그대로 추가하고 "변수로 만들기"를 켠다: `ClockText`(화면 위쪽, 날과 시각), `SleepStatusText`(그 아래, "잠든 사람 1/2"), `SleepHintText`(아래쪽 안내 줄 근처, "F: 잠자기"). 컴파일 후 위젯 트리를 다시 조회해 이름, 타입, 변수 여부를 확인한다(`BindWidgetOptional`은 없어도 컴파일되므로).
+4. 구조물 블루프린트(`HouseClass`)의 `StatusLabel` 글자 "내일 완공"이 한글로 보이는지 확인하고, 깨지면 한글이 있는 글꼴을 지정한다. 건설 중 모양이 낮은 상자로 보이는지 본다.
+5. 입력은 C++ 기본값(`F`)이라 입력 매핑을 만들 필요는 없다.
+6. 블루프린트를 컴파일해 오류가 없는지 확인하고 저장한다(Content는 Git LFS).
+
+**사람이 확인할 것(S3, PIE, [content-day.md](content-day.md) 완료 기준 17):** 서버를 `--bench-day-ticks 600`(하루 30초)으로 켜면 빨리 볼 수 있다. 위젯을 바꿨으므로 이미 켜 둔 PIE가 있으면 껐다가 다시 켠다.
+
+1. 창 2개로 PIE(한쪽 방 만들기, 다른 쪽 코드로 입장). 시작 집이 보이고, `ClockText`가 `1일차 06:00`부터 흐른다.
+2. 1일차에 나무 하나를 다 베고 집 하나를 짓는다. 집 위에 "내일 완공"이 **한글로 보이는지** 본다(안 보이면 위 "내일 완공 글자"의 두 방법 중 하나로 고친다). 시작 집 위에는 미리보기가 빨갛다.
+3. 집에서 먼 곳(시작 칸 0, 1은 시작 집에서 300 cm)에서는 안내가 비어 있고 F를 눌러도 잠들지 않는다. 시작 집 앞(150 cm 안)으로 가면 "F: 잠자기"가 보인다.
+4. 한쪽만 F로 잠든다: 두 창 모두 "잠든 사람 1/2". 잠든 쪽은 WASD로 움직이지 않는다. 날이 넘어가지 않는다. 잠든 쪽이 다시 F를 누르면 깨어난다(확인 뒤 다시 재운다).
+5. 다른 쪽도 잠든다: 화면이 검게 됐다가 밝아지고, 두 사람이 **2일차 06:00**에 각자 시작 칸(시작 집 앞)에서 깨어나며 미끄러지지 않는다. "2일차 아침입니다."
+6. 1일차에 지은 집이 완공되어 있고("내일 완공" 글자가 없음), 1일차에 다 벤 나무가 돌아와 있다.
+7. (선택) 아무도 자지 않고 기다리면 02:00에 강제로 새 날이 온다.
 
 ## 계정과 로그인 (Unreal)
 
@@ -417,4 +529,4 @@ UE 5.8에는 Epic의 실험 기능 플러그인 `ModelContextProtocol`("Unreal M
 1. 메뉴 → 방 → 이동까지 되는 최소 클라이언트는 완성됐다. 남은 확인: 3~4명, 방장 변경, 서버 종료 시 복귀, 잘못된 입력 문구.
 2. Unreal 쪽 비동기 접속(지금은 `Connect`가 게임 스레드를 막는다).
 3. 맵 크기, 이동 속도, 충돌 크기는 서버의 임의 기본값 그대로다(`PlayConfig`). 바꿀 값은 [game-plan.md](game-plan.md)의 "열린 결정"에 모은다.
-4. 게임 기능은 [content-roadmap.md](content-roadmap.md)의 조각 순서를 따른다(채집과 집 짓기는 구현됨, 다음은 조각 2 하루와 잠의 Unreal S1, 그다음 조각 2.5 맵 여러 개). 진행 상태는 [status.md](status.md).
+4. 게임 기능은 [content-roadmap.md](content-roadmap.md)의 조각 순서를 따른다(채집, 집 짓기, 하루와 잠의 C++는 구현됨. 하루와 잠은 S2 MCP 에셋과 S3 PIE 확인이 남았고, 그다음 조각 2.5 맵 여러 개). 진행 상태는 [status.md](status.md).

@@ -332,9 +332,11 @@ powershell -ExecutionPolicy Bypass -File results\stage4\run-night-cost.ps1
 | S0-4 | `game_client`(`/sleep`, `/wake`, `/clock`), `game_load_client`(새 메시지 견디기), 서버 `--bench-day-ticks` | 완료(Windows, 실제 실행으로 확인, 12절). 측정 스크립트 `results/stage4/run-night-cost.ps1`까지 준비, 측정은 사용자 |
 | S0-5 | 완료 기준 14의 변형 검증 | 완료(37가지: 35가지 잡음, 1가지 시험 보강 뒤 잡음, 1가지 동등 변형. 아래 "변형 검증 결과") |
 | S0-6 | 문서(stage4.md 프로토콜 표, persistence.md 스키마, unreal-client.md 기준 바이트, CLAUDE.md 명령과 코드 구조) | 완료. 기준 바이트는 `protoc --encode`로 만들었다. unreal-client.md에 지금의 Unreal 시험이 기대와 달라지는 점(5초 완공 등)을 S1 할 일로 적었다 |
-| S1~S3 | Unreal | 남음 |
+| S1 | Unreal C++(`FGameClient`, 보간 초기화, 서브시스템, `YongUi`, 컨트롤러 F, `AYongLandmarkActor`, 구조물 "내일 완공", HUD 선택 위젯과 새 날 페이드)와 커맨들릿 시험(`dayrules` 36, `day-golden` 20, `day` 45, 고친 `build` 45) | 완료(Windows, 18모드 464건 실패 0, 변형 검증 17가지: 16가지 잡음, 1가지 시험 보강 뒤 잡음). 상세는 [unreal-client.md](unreal-client.md) "하루와 잠 (Unreal)" |
+| S2 | MCP 에셋(`BP_Farmhouse`, 게임 모드의 `FarmhouseClass`, `WBP_HUD`의 세 텍스트) | 완료. "내일 완공" 글자는 엔진 글꼴에 한글이 없어 안 보일 가능성이 높다(MCP로 확인 못 함, S3에서 확인) |
+| S3 | 사람의 PIE 확인(완료 기준 17) | 남음 |
 
-**Unreal S1 전까지의 한계:** 현재 Unreal 클라이언트는 117~119를 모르므로, 10분(기본 하루)이 넘게 접속해 있으면 `DayStarted`를 받는다(어떻게 처리하는지는 S1에서 확인한다). 운영 DB에는 `db_migrate`로 004를 적용해야 `--storage mysql` 서버가 농장 저장소 문장을 준비할 수 있다(없으면 농장 열기가 `GAME_STORAGE_UNAVAILABLE`).
+**남은 한계:** Unreal의 컨트롤러 입력, HUD, 페이드, 시작 집 액터는 컴파일만 확인했다(S3 PIE에서 확인). 운영 DB에는 `db_migrate`로 004를 적용해야 `--storage mysql` 서버가 농장 저장소 문장을 준비할 수 있다(없으면 농장 열기가 `GAME_STORAGE_UNAVAILABLE`).
 
 ### 구현 중 정한 세부 사항
 
