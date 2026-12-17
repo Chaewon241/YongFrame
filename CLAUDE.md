@@ -38,6 +38,30 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 
 `project.md`는 CLAUDE.md와 역할이 다르다(사람이 읽는 로드맵이며 README가 링크한다). 이름을 바꾸거나 합치지 않는다. 계획·계약이 바뀌면 CLAUDE.md가 아니라 해당 문서를 고치고, 여기에는 요약만 둔다.
 
+## 서브 에이전트 (게임 작업 분담)
+
+역할별 정의는 `.claude/agents/*.md`에 있다. 각 파일이 그 역할의 시작할 때 읽을 것, 맡는 경로, 규칙, 보고 형식이다. 이 저장소에서 연 세션(루트)이 조율하고, 서브 에이전트는 사용자에게 직접 묻지 못하므로 승인이 필요한 일은 보고로 돌려보낸다.
+
+| 에이전트 | 조각 단계 | 맡는 것 | 쓰는 파일 |
+| --- | --- | --- | --- |
+| `content-designer` | 설계 | 조각 설계 문서: 범위, 규칙, 기본값, 프로토콜 표, 저장, 완료 기준, 측정 합격 기준 | `docs/content-*.md`, `docs/game-plan.md`, `docs/content-roadmap.md` |
+| `server-gameplay` | S0 | 서버 게임 로직, 프로토콜, `PlayConfig`(맵·출입구·좌표 포함), `game_client`, 부하 생성기의 프로토콜 대응, 단위·통합 시험 | `src/play/`(저장 대기열 제외), `proto/`, `src/protocol/message_ids.h`, `src/client/game_client.cpp`, `src/tools/game_load_client.cpp`, `tests/play_*`, `tests/game_*` |
+| `server-persistence` | S0 | 마이그레이션, 농장/계정 저장소, 쓰기 대기열, 저장 시험. MySQL 대상 시험과 운영 DB 적용은 사용자가 실행 | `db/`, `src/farm/`, `src/account/`, `src/play/farm_persistence.*`, `tests/farm_*`, `tests/account_*` |
+| `unreal-cpp` | S1 | Unreal C++와 생성 코드, 커맨들릿 시험. **에디터를 닫은 상태에서만** | `D:\UnrealProjects\YongClient\Source`, `ThirdParty/Generated` |
+| `map-builder` | S2 | MCP로 레벨 배치(바닥, 경계, 출입구 표시, 장식)와 서버 좌표 맞추기, 블루프린트·머티리얼·위젯 에셋. **에디터가 켜진 상태에서만** | `D:\UnrealProjects\YongClient\Content`(MCP로) |
+| `verifier` | S0·S1 뒤 | 완료 기준 대조, 전체 시험, 변형 검증과 시험 보강, 부하 측정 준비와 결과 정리. 기능 코드는 고치지 않음 | `tests/`, Unreal 시험 커맨들릿, `results/` |
+
+**조각 하나의 흐름:** `content-designer`(설계, 사용자 확인) → `server-gameplay` + `server-persistence`(S0) → `verifier` → `unreal-cpp`(S1) → `verifier`(Unreal 변형 검증) → `map-builder`(S2) → 사람의 PIE 확인(S3) → 루트가 문서와 status.md 마무리.
+
+**조율 규칙 (루트 세션):**
+
+- `docs/status.md`, `CLAUDE.md`, `README.md`는 루트만 고친다. 서브 에이전트의 보고(새 번호, 시험 개수, 남은 일)를 받아 옮긴다. 설계 문서의 "구현 결과" 절도 루트가 보고를 모아 쓴다(루트가 지시하면 구현한 에이전트가 직접 쓴다).
+- **동시에 돌리지 않는 짝:** 같은 빌드 폴더를 쓰는 `server-gameplay`, `server-persistence`, `verifier`는 빌드가 겹치지 않게 순서대로 돌린다(파일이 겹치지 않으면 코드 작성만 나눠도 된다). `unreal-cpp`(에디터 닫음)와 `map-builder`(에디터 켬)는 절대 동시에 돌리지 않는다. `content-designer`는 문서만 쓰므로 다른 일과 함께 돌려도 된다.
+- 넘길 때 작업 범위를 목록으로 준다(설계 문서의 절, 완료 기준 번호, S2 작업 목록). `map-builder`에는 사용자가 승인한 에셋 목록만 넘기고, 삭제·이름 변경·레벨 덮어쓰기는 사용자에게 먼저 묻는다.
+- 서버 좌표나 프로토콜이 바뀌면 `server-gameplay`의 보고에 있는 값 표를 `unreal-cpp`와 `map-builder`에 그대로 넘긴다. 프로토콜이 바뀌면 서버 재빌드·재시작과 Unreal 생성 코드 갱신을 한 묶음으로 한다.
+- 서브 에이전트는 커밋하지 않는다. 커밋은 사용자가 요청할 때 루트가 한다.
+- Unreal 저장소의 `.claude/agents/`(`server-dev`, `client-dev`, `protocol-keeper`, `editor-operator`, `test-runner`)는 GamePipeLine의 범용 복사본이다. 이 저장소에서 여는 세션은 위 여섯 개를 쓴다.
+
 ## 기술 스택
 
 - C++20, CMake, Windows와 Linux 모두 빌드 (OS별 소켓 코드 분기 없이 Boost.Asio 사용)
