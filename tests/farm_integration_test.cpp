@@ -20,8 +20,10 @@ const ::testing::Environment* const kQuiet = ::testing::AddGlobalTestEnvironment
 
 // 채집이 빠르고(쿨다운 없음, 체력 넉넉, 어디서든 칠 수 있음) 하루가 짧아(bench_day_ticks) 밤 정산(완공)이 빨리 오는 서버.
 // 0이면 기본 하루(10분)라 시험 중에는 밤이 오지 않는다. 모아서 저장하는 주기는 길게 둔다.
+// 맵 하나(kSingle): 농장에서 바로 노드를 쳐서 자원을 모은다(저장 규칙은 맵 구성과 무관하다. docs/content-maps.md 7절).
 server::ServerConfig FarmConfig(std::uint32_t bench_day_ticks = 0, std::uint64_t flush_ticks = 100000) {
   server::ServerConfig config = DefaultServerConfig();
+  config.play.map_layout = play::MapLayout::kSingle;
   config.play.gather_range_cm = 100000.0f;
   config.play.gather_cooldown_ticks = 0;
   config.play.tree_hp = 1000;

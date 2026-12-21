@@ -5,7 +5,8 @@
 // 하는 일
 //  1. 방 만들기(방 코드 발급), 코드로 입장, 나가기, 이동 입력 처리 (Handle*)
 //  2. 방장 지정과 변경, 빈 방 삭제, 입장/퇴장/방장 변경 알림
-//  3. 고정 간격(기본 20Hz)으로 모든 방의 위치를 계산하고 방 전체 스냅샷을 보낸다 (Tick, StartTicking)
+//  3. 고정 간격(기본 20Hz)으로 모든 방의 위치를 계산하고 맵마다 스냅샷을 보낸다 (Tick, StartTicking)
+//  4. 맵 이동 알림: 넘어간 본인에게 MapEntered, 방 전원에게 RoomEvent{MAP_CHANGED} (docs/content-maps.md)
 //
 // 연결은 기존 채팅과 같은 인터페이스(ChatClient: client_id, Deliver)로만 본다. 그래서 소켓 없이 가짜
 // 연결로 단위 테스트할 수 있다. 방 로직 자체는 Room/World가 가진다.
@@ -97,6 +98,8 @@ struct GameStats {
   Counter max_night_micros{0};  // 방 하나의 밤 정산에 걸린 시간의 최댓값(마이크로초)
   Counter sleeps_ok{0};         // 받아들인 잠자기/깨어나기 요청 수(변화 없는 성공 포함)
   Counter sleeps_rejected{0};   // 거부한 잠 요청 수(방에 없음, 집에서 멂)
+  // 맵 여러 개 (docs/content-maps.md). 통계 줄의 새 묶음 맵{이동=}.
+  Counter map_changes{0};       // 출입구로 맵을 넘어간 횟수(밤 정산의 농장 맵 이동은 세지 않는다)
 
   std::string Summary() const;
 };
@@ -146,8 +149,9 @@ class GameService {
   // 고정 간격 타이머를 시작한다. 타이머는 절대 시각으로 예약해 시간이 밀려도 누적 오차가 생기지 않는다.
   void StartTicking();
 
-  // 한 틱을 처리한다: 방마다 steps번 위치를 계산하고, 밤 정산을 판정해 하고(많아야 한 번), 재생 재시도를 하고,
-  // 보낼 것을 확보한 뒤 보낸다. 정산한 방에는 DayStarted를 가장 먼저, 그다음 스냅샷, 노드, 구조물, 잠든 사람 순서로 보낸다.
+  // 한 틱을 처리한다: 방마다 steps번 위치를 계산하고(매 계산 뒤 맵 이동 판정), 밤 정산을 판정해 하고(많아야 한 번),
+  // 재생 재시도를 하고, 보낼 것을 확보한 뒤 보낸다. 한 사람이 받는 순서: DayStarted(정산한 틱) -> RoomEvent{MAP_CHANGED}
+  // (방 전원) -> MapEntered(맵이 바뀐 본인) -> 내 맵의 스냅샷 -> 내 맵의 노드, 구조물 변화 -> 잠든 사람.
   // 타이머가 부르지만 테스트에서도 직접 부를 수 있다.
   void Tick(std::uint32_t steps = 1);
 
@@ -160,6 +164,8 @@ class GameService {
   // 시험과 관측용 조회.
   std::size_t room_count() const { return rooms_.size(); }
   const Room* FindRoom(const std::string& code) const;
+  // 시험용: 방의 상태를 직접 바꾼다(예: 출입구 앞에 세우기). 바뀐 것은 다음 틱에 알림으로 나간다.
+  Room* FindRoomForTest(const std::string& code);
   // 연결이 들어가 있는 방 코드. 방에 없으면 빈 문자열.
   std::string RoomCodeOf(std::uint64_t client_id) const;
 
@@ -196,11 +202,13 @@ class GameService {
   // 방을 만들 새 코드를 뽑는다. 겹치는 코드가 계속 나오면 빈 문자열.
   std::string NewRoomCode();
   protocol::RoomState MakeRoomState(const Room& room, std::uint32_t your_player_id) const;
+  protocol::MapState MakeMapState(const Room& room, std::uint32_t map_id) const;
   protocol::DayClock MakeDayClock(const Room& room) const;
   // 사람 한 명을 방에서 빼고 남은 사람에게 알린다. 방이 비면 지운다. 방에 없던 연결이면 아무것도 하지 않는다.
   void RemoveFromRoom(std::uint64_t client_id);
   // room의 사람들 중 except_client_id를 뺀 연결들(살아 있는 것만). 메시지를 보내는 도중에 방이 바뀌어도
   // 안전하도록 강한 참조 목록을 미리 만들어 쓴다.
+  // (틱의 맵별 수신자는 Tick이 사람마다 그 사람의 맵과 함께 한 번에 모은다.)
   std::vector<std::shared_ptr<GameClient>> RecipientsOf(const Room& room, std::uint64_t except_client_id) const;
   static void DeliverAll(const std::vector<std::shared_ptr<GameClient>>& targets, protocol::MessageId id,
                          const google::protobuf::MessageLite& message);

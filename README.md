@@ -8,7 +8,7 @@ Boost.Asio 기반 C++20 게임 서버를 단계별로 만들고, **각 단계의
 
 | 영역 | 결과 | 근거 |
 | --- | --- | --- |
-| 정확성 | `ctest` 685개 등록, 648개 통과(MySQL 대상 37개는 비밀번호가 없으면 건너뜀, 지금의 숫자는 [docs/status.md](docs/status.md). 채팅 저장소는 실제 MySQL로 13개 통과를 확인했고, 계정/농장 MySQL 시험은 아직 실행하지 못함). 통합 테스트는 입출력 스레드 4개로도 반복 | [CLAUDE.md](CLAUDE.md), [docs/stage2.md](docs/stage2.md) |
+| 정확성 | `ctest` 746개 등록, 709개 통과(MySQL 대상 37개는 비밀번호가 없으면 건너뜀, 지금의 숫자는 [docs/status.md](docs/status.md). 채팅 저장소는 실제 MySQL로 13개 통과를 확인했고, 계정/농장 MySQL 시험은 아직 실행하지 못함). 통합 테스트는 입출력 스레드 4개로도 반복 | [CLAUDE.md](CLAUDE.md), [docs/stage2.md](docs/stage2.md) |
 | 시험의 신뢰 | 코드를 일부러 망가뜨려 시험이 잡는지 확인(변형 검증): 서버 채집 20가지, 건설/충돌 30가지, 입출력 분리 3가지, Unreal 쪽 수십 가지. 처음에 놓친 것과 시험으로 만들 수 없던 것도 기록 | [docs/server-journey.md](docs/server-journey.md) |
 | 단순 왕복(3단계) | Active **4,000연결(초당 4만 건)까지 3회 모두 합격**, 서버 스레드 1개의 처리량 상한 약 4.5만/s | [results/stage3/scaled.md](results/stage3/scaled.md) |
 | 로그 레벨 | `debug`는 `info`보다 응답당 CPU **약 5~6배** (부하 측정은 `info`) | [results/stage3/exp1-loglevel.md](results/stage3/exp1-loglevel.md) |

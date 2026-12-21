@@ -47,8 +47,8 @@
 | 104 | `LeaveRoomRequest{}` | C→S | 방에서 나간다 |
 | 105 | `LeaveRoomResponse{result}` | S→C | |
 | 106 | `MoveInput{sequence, dir_x, dir_y}` | C→S | 이동 방향(응답 없음). 방에 없으면 무시 |
-| 110 | `RoomEvent{kind, player, host_player_id}` | S→C | 입장, 퇴장, 방장 변경 알림 |
-| 111 | `WorldSnapshot{tick, players[{player_id, x, y, last_input_seq}]}` | S→C | 틱마다 방 전체 상태 |
+| 110 | `RoomEvent{kind, player, host_player_id, map_id}` | S→C | 입장, 퇴장, 방장 변경, 맵 이동(`MAP_CHANGED`, 조각 2.5) 알림 |
+| 111 | `WorldSnapshot{tick, players[{player_id, x, y, last_input_seq}], map_id}` | S→C | 틱마다 상태. 조각 2.5부터 같은 맵 사람에게 그 맵의 사람만 |
 | 107 | `GatherRequest{node_id}` | C→S | 자원 채집(확장 1). 규칙은 [stage4-gather.md](stage4-gather.md) |
 | 108 | `GatherResponse{result, node_id, wood, stone}` | S→C | 결과 코드와 내 인벤토리 |
 | 112 | `ResourceUpdate{tick, nodes[{node_id, hp}]}` | S→C | 바뀐 노드가 있는 틱에만 |
@@ -59,10 +59,47 @@
 | 117 | `SleepResponse{result, sleeping}` | S→C | 결과 코드와 요청 뒤의 내 잠 상태 |
 | 118 | `SleepUpdate{tick, sleeping_player_ids[]}` | S→C | 잠든 사람 목록이 바뀐 틱에만, 방 전원에게(현재 잠든 사람 전부) |
 | 119 | `DayStarted{tick, clock{day, day_start_tick, day_length_ticks, ticks_per_game_minute, day_start_minute}, forced}` | S→C | 밤 정산을 한 틱에 그 틱의 다른 메시지보다 먼저. `forced`는 02:00 강제 정산 |
+| 126 | `MapEntered{tick, map{map_id, nodes, structures, landmarks}, x, y}` | S→C | 내가 맵에 들어갔다(맵 여러 개, 콘텐츠 조각 2.5). 들어간 맵의 그 틱 끝 상태와 내 도착 위치. 그 맵의 스냅샷보다 먼저 온다. 규칙은 [content-maps.md](content-maps.md) |
 
 결과 코드(`GameResult`): `GAME_OK`, `GAME_INVALID_NICKNAME`(채팅과 같은 닉네임 규칙), `GAME_INVALID_ROOM_CODE`(6자리 숫자가 아님), `GAME_ROOM_NOT_FOUND`, `GAME_ROOM_FULL`, `GAME_ALREADY_IN_ROOM`, `GAME_NOT_IN_ROOM`, `GAME_NICKNAME_TAKEN`(같은 방에 같은 닉네임), `GAME_SERVER_BUSY`(방 수 상한, 코드 발급 실패). 채집 확장에서 `GAME_NODE_NOT_FOUND`(9), `GAME_NODE_DEPLETED`(10), `GAME_TOO_FAR`(11), `GAME_GATHER_COOLDOWN`(12)이 더해졌다. `RoomState`에는 `nodes`(필드 5)가 더해졌다. 건설에서 `GAME_BUILD_INVALID_TYPE`(13), `GAME_BUILD_BLOCKED`(14), `GAME_NOT_ENOUGH_RESOURCES`(15), `GAME_BUILD_TOO_FAR`(16), `GAME_STRUCTURE_LIMIT`(17)과 `RoomState.structures`(필드 6)가 더해졌다. 모두 하위 호환이다. **서버 이동에 충돌이 생겼다**(구조물과 살아 있는 노드가 플레이어를 막는다). 이동 프로토콜은 그대로이고 위치 계산만 바뀌었다. 구역 분리에서 `GAME_BUILD_OUT_OF_ZONE`(18), 계정과 농장 저장에서 `GAME_LOGIN_REQUIRED`(19), `GAME_STORAGE_UNAVAILABLE`(20)이 더해졌다([persistence.md](persistence.md)).
 
 **하루와 잠(콘텐츠 조각 2, [content-day.md](content-day.md))에서 더한 것:** 메시지 116~119(위 표), 결과 코드 `GAME_SLEEP_TOO_FAR`(21, 시작 집이나 완공된 집 앞 150 cm 안이 아님), `GAME_SLEEPING`(22, 잠든 상태의 채집과 건설), `RoomState.clock`(7, `DayClock`), `RoomState.landmarks`(8, 고정 물체: 지금은 시작 집 하나), `RoomState.sleeping_player_ids`(9). 판정 순서는 채집이 방에 없음 → **잠듦** → 노드 없음 → …, 건설이 방에 없음 → **잠듦** → 종류 → …가 되었고, 잠든 사람의 `MoveInput`은 통째로 무시한다(입력 번호도 올리지 않는다). **뜻이 바뀐 것(필드 번호와 형은 그대로):** `Structure.ready_tick`은 건설 중이면 0(다음 밤 정산에 완공), 완공이면 완공된 틱이다. 이전에는 건설 중일 때 완공될 틱이었다. 노드 재생(30초)과 건설 완공(5초)은 **밤 정산**으로 옮겨졌다(이 문서의 아래 기록은 그 전의 규칙이다). 시작 집(중심 (2500, 2850), 400 x 300 cm)은 이동을 막고 그 위에 지을 수 없다. 호환되지 않는 메시지 변경은 없다.
+
+**맵 여러 개(콘텐츠 조각 2.5, [content-maps.md](content-maps.md))에서 더한 것:**
+
+- **기본 구성:** 방 하나에 맵 3개가 있다.
+  - 농장 0: 시작 집과 건설
+  - 숲 1: 나무 1~30
+  - 채석장 2: 돌 31~50
+  
+  맵 크기는 각 5,000 x 5,000 cm이고 좌표는 맵마다 따로다. 가장자리 가운데의 출입구(폭 400 cm)로 걸어 넘어간다. 서버 `--map-layout single`이면 이전의 맵 하나 구성이다.
+- **메시지와 형**
+  - 메시지 126 `MapEntered`(위 표)
+  - 새 형 `MapKind{MAP_FARM=0, MAP_FOREST=1, MAP_QUARRY=2}`
+  - `MapExit{to_map_id=1, x=2, y=3, width=4}`
+  - `MapInfo{map_id=1, kind=2, width=3, height=4, exits=5}`
+  - `MapState{map_id=1, nodes=2, structures=3, landmarks=4}`
+- **새 필드**
+  - `RoomState.map_id`(10, 입장 직후에는 늘 농장 0), `RoomState.maps`(11, 모든 맵의 `MapInfo`)
+  - `PlayerInfo.map_id`(3)
+  - `RoomEvent.Kind.MAP_CHANGED`(3), `RoomEvent.map_id`(4, 들어간 맵)
+  - `WorldSnapshot.map_id`, `ResourceUpdate.map_id`, `StructureUpdate.map_id`(각 3)
+- **뜻이 바뀐 것** (필드 번호와 형은 그대로): `RoomState.nodes`(5), `structures`(6), `landmarks`(8)는 방 전체가 아니라 **`map_id` 맵의 것만** 담는다. 기본 구성의 농장 맵에는 노드가 없어 입장 응답의 `nodes`가 비어 있다. **그래서 맵을 모르는 클라이언트는 새 서버에서 나무와 돌을 보지 못한다**(서버와 Unreal을 함께 올린다).
+- **받는 사람**
+  - 스냅샷, `ResourceUpdate`, `StructureUpdate`: 같은 맵에 있는 사람만 받고, 스냅샷은 같은 맵 사람의 위치만 담는다.
+  - `MAP_CHANGED`: 방 전원(본인 포함)이 받는다.
+  - `MapEntered`: 넘어간 본인만 받는다.
+- **한 틱의 순서**
+  - 넘어간 틱: `MAP_CHANGED` → `MapEntered` → 새 맵의 스냅샷 → …
+  - 밤 정산 틱: `DayStarted` → `MAP_CHANGED` → `MapEntered`(농장) → …
+- **결과 코드:** 새것은 없고 뜻만 넓어졌다.
+  - 9 `GAME_NODE_NOT_FOUND`: 다른 맵의 노드 포함
+  - 14 `GAME_BUILD_BLOCKED`: 출입구 앞 300 cm와 겹침 포함
+  - 18 `GAME_BUILD_OUT_OF_ZONE`: 숲과 채석장 포함
+  - 21 `GAME_SLEEP_TOO_FAR`: 잘 곳은 농장 맵에만 있음
+  
+  기본 구성의 농장 맵은 맵 전체에 지을 수 있다(건설 구역은 `single`에만 있다).
+- **서버 통계:** 새 묶음 `맵{이동=N}`(출입구로 넘어간 횟수)이 `하루{...}` 뒤에 붙는다.
 
 규칙
 

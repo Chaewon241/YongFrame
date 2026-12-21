@@ -4,7 +4,7 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 
 ## 현재 상태
 
-- 요약: 1~4단계는 Windows 기준 완료(Linux 보류). 그 뒤 계정과 농장 저장(서버 완료, Unreal 로그인 PIE 확인 중, 저장 부하 측정 안 함)을 만들었고, 지금은 스타듀밸리 풍 콘텐츠 조각을 진행한다: 조각 2(하루와 잠) 서버 S0와 Unreal S1(C++), S2(에셋) 완료(측정, Unreal S3 PIE 남음), 조각 2.5(맵 여러 개), 조각 3(농사), 조각 4(경제) 설계 완료.
+- 요약: 1~4단계는 Windows 기준 완료(Linux 보류). 그 뒤 계정과 농장 저장(서버 완료, Unreal 로그인 PIE 확인 중, 저장 부하 측정 안 함)을 만들었고, 지금은 스타듀밸리 풍 콘텐츠 조각을 진행한다: 조각 2(하루와 잠) 서버 S0와 Unreal S1(C++), S2(에셋) 완료(측정, Unreal S3 PIE 남음), 조각 2.5(맵 여러 개) 서버 S0 완료(변형 검증, 부하 측정과 Unreal 남음), 조각 3(농사), 조각 4(경제) 설계 완료.
 - **진행 상태, 남은 일, 사용자가 할 일, 보류, 지금의 시험 개수, 사용 중인 메시지 ID와 결과 코드는 [docs/status.md](docs/status.md)가 기준이다.** 상태가 바뀌면 status.md를 고치고 이 절에는 위 요약 한 줄만 고친다. 설계, 검증 결과, 겪은 문제는 각 단계 문서에 둔다.
 - 확인된 명령만 아래 "명령" 절에 있다. 없는 명령을 지어내지 말고, 구현하면서 이 절에 추가한다.
 - git 저장소다(`main` 브랜치). 커밋은 사용자가 요청할 때만 한다. 커밋 메시지는 **짧은 한국어 제목 한 줄**만 쓰고(예: `조각 2(하루와 잠) 설계 문서 추가`), `Co-Authored-By`, `Claude-Session` 같은 표시 줄은 붙이지 않는다. `build/`, `vcpkg_installed/`, `CMakeUserPresets.json`은 gitignore 대상이다.
@@ -26,7 +26,7 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 | [docs/stage4-gather.md](docs/stage4-gather.md) | 4단계 확장 1(자원 채집) 설계와 검증 결과: 범위, 프로토콜(ID 107/108/112), 기본값, 완료 기준, 서버·Unreal 설계, MCP 작업 목록. 구현됨(재생 규칙은 조각 2에서 밤 정산으로 바뀜) |
 | [docs/content-roadmap.md](docs/content-roadmap.md) | 콘텐츠 조각 순서(1 집 짓기 → 2 하루와 잠 → 2.5 맵 여러 개 → 3 농사 → 4 경제 → 5 제작 → 6 다듬기), 조각 1(집 짓기, 이동 충돌, 구역 분리)의 설계와 검증 결과 |
 | [docs/content-day.md](docs/content-day.md) | 콘텐츠 조각 2(하루와 잠) 설계: 시계, 잠, 밤 정산 순서, 시작 집, 프로토콜(ID 116~119, 결과 코드 21~22), 시계 저장(마이그레이션 004), 완료 기준과 밤 정산 비용 측정 계획, 구현 결과와 변형 검증(13절). 서버 S0, Unreal S1·S2 완료(S3 PIE 남음) |
-| [docs/content-maps.md](docs/content-maps.md) | 콘텐츠 조각 2.5(맵 여러 개) 설계: 농장/숲/채석장, 출입구와 맵 이동, 방 틱 하나, 맵별 알림, 프로토콜(ID 126, 새 필드, 기존 결과 코드의 뜻 확장), 완료 기준과 부하 측정 계획. 구현 전(조각 2 다음) |
+| [docs/content-maps.md](docs/content-maps.md) | 콘텐츠 조각 2.5(맵 여러 개) 설계: 농장/숲/채석장, 출입구와 맵 이동, 방 틱 하나, 맵별 알림, 프로토콜(ID 126, 새 필드, 기존 결과 코드의 뜻 확장), 완료 기준과 부하 측정 계획, 구현 결과와 변형 검증(13절). 서버 S0 완료(부하 측정, Unreal 남음) |
 | [docs/content-farming.md](docs/content-farming.md) | 콘텐츠 조각 3(아이템 일반화와 농사) 설계: 아이템 표, 밭 칸과 네 행동(갈기, 물, 심기, 거두기), 밤 성장, 프로토콜(ID 127~129, 결과 코드 23~27), 저장(마이그레이션 005), 완료 기준과 부하 측정 계획. 구현 전(조각 2.5 다음) |
 | [docs/content-economy.md](docs/content-economy.md) | 콘텐츠 조각 4(경제) 설계: 공용 지갑, 출하 상자와 밤 판매, 마을 맵과 상점(씨앗 사기), 가격표, 프로토콜(ID 130~134, 결과 코드 28~29), 저장(마이그레이션 006, 넣기/사기는 바로), 완료 기준. 구현 전(조각 3 다음) |
 | [docs/unreal-client.md](docs/unreal-client.md) | Unreal 연동 스파이크(5.4.4와 5.8.4에서 Ping 성공), 프로토콜 기준 바이트, Protobuf 연동 방법, 겪은 문제, 확인 방법 |
@@ -102,7 +102,7 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 3. 수용 규모와 병목 검증 (Idle/Active 워크로드 구분, p50/p95/p99, Windows·Linux 각각 측정) ← Windows 기준 완료(실험 3은 4단계 입출력 분리가 대신함), Linux 보류
 4. 게임 (서버가 상태와 판정을 소유. 1~4인 협동 농장, 방 코드 입장, Unreal 클라이언트) ← 서버 최소 구현, 채집, 집 짓기, 부하 측정과 입출력 분리, Unreal 최소판 완료(Windows)
 5. 계정과 농장 저장 (ID/비밀번호, MySQL 영속화: docs/persistence.md) ← 서버 완료, Unreal 로그인 PIE 확인 중, 저장 부하 측정 안 함
-6. 스타듀밸리 풍 콘텐츠 조각 (하루와 잠 → 맵 여러 개 → 농사 → 경제 → 제작: docs/game-plan.md, docs/content-roadmap.md) ← 조각 2 진행 중
+6. 스타듀밸리 풍 콘텐츠 조각 (하루와 잠 → 맵 여러 개 → 농사 → 경제 → 제작: docs/game-plan.md, docs/content-roadmap.md) ← 조각 2(S3 PIE 남음)와 조각 2.5(서버 S0 완료) 진행 중
 
 진행 상태의 세부는 [docs/status.md](docs/status.md)가 기준이다.
 
@@ -151,7 +151,7 @@ build/windows-local/Debug/chat_room_test.exe            # 채팅 방 로직 23�
 build/windows-local/Debug/chat_integration_test.exe     # 채팅 통합 20개 (실제 TCP)
 ```
 
-`ctest --test-dir build/windows-local -C Debug`로 전체 685개가 한 번에 실행된다(통합 테스트의 `_io4` 반복 포함)(MySQL 대상 37개는 비밀번호가 없으면 건너뜀) (gtest_discover_tests로 케이스별 등록). 특정 케이스만: `--gtest_filter=ServerIntegration.StopClosesAllOpenConnections`. 통합 테스트는 테스트 프로세스 안에서 진짜 `Server`를 포트 0(자동 배정)으로 띄우므로 서버를 따로 실행할 필요가 없다.
+`ctest --test-dir build/windows-local -C Debug`로 전체 746개가 한 번에 실행된다(통합 테스트의 `_io4` 반복 포함)(MySQL 대상 37개는 비밀번호가 없으면 건너뜀) (gtest_discover_tests로 케이스별 등록). 특정 케이스만: `--gtest_filter=ServerIntegration.StopClosesAllOpenConnections`. 통합 테스트는 테스트 프로세스 안에서 진짜 `Server`를 포트 0(자동 배정)으로 띄우므로 서버를 따로 실행할 필요가 없다.
 
 ### 수동 확인 (서버 + ping_client)
 
@@ -211,7 +211,7 @@ build/windows-local/Release/game_client.exe --port 7777 --create --nick alice   
 build/windows-local/Release/game_client.exe --port 7777 --join <방코드> --nick bob        # 터미널 3
 ```
 
-명령: `/create <닉네임>`, `/join <방코드> <닉네임>`, `/leave`, `/move <dx> <dy>`(길이 1 이하 방향), `/stop`, `/snap <N>`(N틱마다 위치 출력, 0이면 끔), `/nodes`(자원 노드 목록과 내 위치에서의 거리), `/gather [번호]`(노드를 한 번 침, 번호를 생략하면 가장 가까운 살아 있는 노드. 서버 허용 거리 200 cm 안으로 `/move`로 먼저 가야 한다), `/ping`, `/wait <밀리초>`, `/quit`, `/help`. 위치는 서버가 계산해 20Hz 스냅샷으로 보내며 클라이언트는 방향만 보낸다. 서버 로그는 `info`로 두면 방 생성/입장/퇴장/삭제만 남는다. `/build <x> <y>`(그 자리에 집을 지음, 내 위치 500 cm 이내), `/structures`(건물 목록)도 있다. 하루와 잠: `/sleep`(시작 집이나 완공된 집 150 cm 이내), `/wake`, `/clock`(날과 시각, 잠든 사람). 모두 잠들면 `[새 날]`이 출력된다. 빨리 보려면 서버를 `--bench-day-ticks 600`(하루 30초)으로 켠다(docs/content-day.md 12절). 계정: `/register <ID> <비밀번호>`, `/login <ID> <비밀번호>`, `/profile`(내 누적 기록). 로그인하면 방에서 ID가 닉네임이 된다(비밀번호가 터미널에 보이고 평문으로 전송되는 개발용 도구다). 단위·통합 테스트는 `play_world_test`, `play_day_test`(시계, 잠, 밤 정산), `play_resources_test`, `play_structures_test`, `play_collision_test`, `play_room_test`, `game_service_test`, `game_integration_test`다.
+명령: `/create <닉네임>`, `/join <방코드> <닉네임>`, `/leave`, `/move <dx> <dy>`(길이 1 이하 방향), `/stop`, `/snap <N>`(N틱마다 위치 출력, 0이면 끔), `/nodes`(자원 노드 목록과 내 위치에서의 거리), `/gather [번호]`(노드를 한 번 침, 번호를 생략하면 가장 가까운 살아 있는 노드. 서버 허용 거리 200 cm 안으로 `/move`로 먼저 가야 한다), `/ping`, `/wait <밀리초>`, `/quit`, `/help`. 위치는 서버가 계산해 20Hz 스냅샷으로 보내며 클라이언트는 방향만 보낸다. 서버 로그는 `info`로 두면 방 생성/입장/퇴장/삭제만 남는다. `/build <x> <y>`(그 자리에 집을 지음, 내 위치 500 cm 이내), `/structures`(건물 목록)도 있다. 하루와 잠: `/sleep`(시작 집이나 완공된 집 150 cm 이내), `/wake`, `/clock`(날과 시각, 잠든 사람). 모두 잠들면 `[새 날]`이 출력된다. 빨리 보려면 서버를 `--bench-day-ticks 600`(하루 30초)으로 켠다(docs/content-day.md 12절). 계정: `/register <ID> <비밀번호>`, `/login <ID> <비밀번호>`, `/profile`(내 누적 기록). 로그인하면 방에서 ID가 닉네임이 된다(비밀번호가 터미널에 보이고 평문으로 전송되는 개발용 도구다). 맵(조각 2.5): `/map`(내 맵과 위치, 출입구 좌표와 폭, 사람별 맵). 기본 구성은 농장/숲/채석장이고 노드는 숲과 채석장에만 있어, 농장 서쪽 출입구(x 0, y 2,300~2,700)로 `/move -1 0` 해서 숲으로 넘어가야 채집할 수 있다. `/nodes`는 지금 맵의 노드만 보여 준다. 서버를 `--map-layout single`로 켜면 이전의 맵 하나 구성이다. 단위·통합 테스트는 `play_world_test`, `play_maps_test`(맵, 출입구, 맵별 밤 정산), `play_day_test`(시계, 잠, 밤 정산), `play_resources_test`, `play_structures_test`, `play_collision_test`, `play_room_test`, `game_service_test`, `game_integration_test`다.
 
 ### 게임 부하 측정 (4단계, game_load_client)
 
@@ -220,7 +220,7 @@ build/windows-local/Release/game_server.exe --port 7777 --log-level info --stats
 build/windows-local/Release/game_load_client.exe --port 7777 --rooms 100 --server-pid <서버PID> --label 이름 --csv results/stage4/raw/파일.csv   # 터미널 2
 ```
 
-옵션: `--rooms`(방 수, 방마다 4명), `--input-rate`(플레이어당 초당 입력, 기본 10), `--warmup`, `--duration`, `--threads`(기본 4), `--server-pid`, `--csv`. 종료 코드 0=합격, 1=불합격, 3=생성기 포화. 밤 정산(`DayStarted`) 다음 스냅샷은 순간이동이라 거리 검사를 한 번 건너뛰고, 측정 구간의 밤 정산 수를 출력한다. 밤 정산 비용 측정은 `powershell -ExecutionPolicy Bypass -File results\stage4\run-night-cost.ps1`(docs/content-day.md 완료 기준 12). 서버의 틱 건너뜀은 서버 로그의 통계 줄(`건너뜀=`)을 측정 구간 시각(출력의 "측정 구간")으로 잘라 따로 본다. 합격 기준은 docs/stage4.md, 결과는 results/stage4/.
+옵션: `--rooms`(방 수, 방마다 4명), `--input-rate`(플레이어당 초당 입력, 기본 10), `--warmup`, `--duration`, `--threads`(기본 4), `--server-pid`, `--csv`. 종료 코드 0=합격, 1=불합격, 3=생성기 포화. 밤 정산(`DayStarted`) 다음 스냅샷은 순간이동이라 거리 검사를 한 번 건너뛰고, 측정 구간의 밤 정산 수를 출력한다. `MapEntered`(맵 이동) 다음 스냅샷도 같은 이유로 거리 검사를 건너뛰고, 스냅샷 인원 검사는 "내 맵에 있다고 알려진 사람 수"로 한다. `--map-hop <초>`(기본 0, 끔)는 플레이어마다 약 N초에 한 번 이웃 맵 출입구로 걸어가 넘어갔다 돌아오게 한다(조각 2.5 측정 C). 맵 측정은 `powershell -ExecutionPolicy Bypass -File results\stage4\run-maps.ps1`(docs/content-maps.md 완료 기준 13, Release 빌드를 먼저 한다). 밤 정산 비용 측정은 `powershell -ExecutionPolicy Bypass -File results\stage4\run-night-cost.ps1`(docs/content-day.md 완료 기준 12). 서버의 틱 건너뜀은 서버 로그의 통계 줄(`건너뜀=`)을 측정 구간 시각(출력의 "측정 구간")으로 잘라 따로 본다. 합격 기준은 docs/stage4.md, 결과는 results/stage4/.
 
 ### 부하 측정 (3단계, Windows)
 
@@ -237,7 +237,7 @@ build/windows-local/Release/load_client.exe --port 7777 --connections 1000 --mod
 build/windows-local/Debug/game_server.exe --port 7777
 ```
 
-옵션: `--bind`(기본 127.0.0.1, VM/외부 접속은 0.0.0.0), `--io-threads`(소켓 입출력 스레드 수, 기본 0), `--hash-workers`(비밀번호 해시 일꾼 스레드 수, 기본 2), `--port`, `--log-level`(기본 debug, 부하 실험은 info 이상), `--stats-interval`(초, 기본 10), `--stats-format line|block`(기본 line. block은 통계를 묶음마다 줄을 바꿔 보여 주는 사람용 모양이고, 부하 측정은 통계 줄을 시각으로 잘라 읽으므로 line으로 한다), `--max-send-queue-bytes`(기본 4 MiB), `--bench-day-ticks`(부하 측정과 시험 전용: 하루 틱 수, 기본 0 = 12,000틱 = 10분), `--help`. 종료는 Ctrl+C(열린 연결을 모두 닫고 최종 통계를 출력).
+옵션: `--bind`(기본 127.0.0.1, VM/외부 접속은 0.0.0.0), `--io-threads`(소켓 입출력 스레드 수, 기본 0), `--hash-workers`(비밀번호 해시 일꾼 스레드 수, 기본 2), `--port`, `--log-level`(기본 debug, 부하 실험은 info 이상), `--stats-interval`(초, 기본 10), `--stats-format line|block`(기본 line. block은 통계를 묶음마다 줄을 바꿔 보여 주는 사람용 모양이고, 부하 측정은 통계 줄을 시각으로 잘라 읽으므로 line으로 한다), `--max-send-queue-bytes`(기본 4 MiB), `--bench-day-ticks`(부하 측정과 시험 전용: 하루 틱 수, 기본 0 = 12,000틱 = 10분), `--map-layout maps|single`(기본 maps = 농장/숲/채석장, single = 맵 하나와 구역 분리의 이전 구성으로 부하 비교용), `--help`. 종료는 Ctrl+C(열린 연결을 모두 닫고 최종 통계를 출력).
 
 ### 코드 구조
 
@@ -272,12 +272,13 @@ build/windows-local/Debug/game_server.exe --port 7777
 - `src/farm/farm_repository.h`, `in_memory_farm_repository.*`, `mysql_farm_repository.*`(`farm_core`, `farm_mysql` 라이브러리): 농장 저장소(비동기, 같은 저장소의 요청은 순서대로). `SaveFarm` 한 번이 하나의 트랜잭션(시계/구조물/인벤토리/누적 기록의 절대값 upsert). 인메모리 구현은 장애/지연 주입을 지원
 - `src/play/farm_persistence.h/.cpp`: 농장 변경의 쓰기 대기열. 사건이 알리는 절대값을 모아 즉시 또는 주기(`PlayConfig::farm_flush_interval_ticks`)로 저장하고, 실패한 값은 다음 주기에 다시 저장한다(저장 중이면 겹쳐 보내지 않고 끝난 뒤 이어서). `GameService`가 소유한다. 시계는 `UpdateClock`(밤 정산, 농장 닫힘, 종료)으로 넣거나, 다른 것을 저장할 때 `SetClockSource`가 알려 주는 열린 농장의 지금 시계를 함께 싣는다
 - `src/play/play_config.h`: 게임 규칙 기본값(맵, 속도, 인원, 틱, 방 수 상한). 한 곳에서만 바꾼다
-- `src/play/world.h/.cpp`: 한 방의 위치와 이동 계산(순수 계산, 서버 판정). 방향 길이는 `double` `hypot`으로 구해 1로 제한한다(`play_core` 라이브러리)
-- `src/play/room.h/.cpp`: 방 한 개의 인원, 방장, 닉네임, 시작 칸(slot). 소켓과 시간을 모른다. 하루와 잠도 여기 있다: 방 시계(`day`, `day_start_tick`, `RestoreClock`/`ExportClock`), `Sleep`, `ApplyInput`(잠든 사람의 입력을 버림), `ShouldEndDay`(모두 잠듦/강제), `RunNight`(완공 → 깨우고 아침 위치 → 재생 → 날 넘김, 순서 고정), `TakeSleepChange`(잠든 사람 목록이 바뀌었을 때만). 규칙은 docs/content-day.md
+- `src/play/world.h/.cpp`: 맵 하나의 위치와 이동 계산(순수 계산, 서버 판정). 방향 길이는 `double` `hypot`으로 구해 1로 제한한다(`play_core` 라이브러리). 맵 이동용으로 좌표를 주고 넣기(`InsertPlayer`, 막히면 가장 가까운 빈 자리)와 `ExtractPlayer`/`PlacePlayer`가 있다
+- `src/play/maps.h/.cpp`: 맵 정의(`MapDef`, `MapExit`, `MakeMaps`, `MakeSingleMap`)와 출입구 판정 순수 함수(`FindCrossingExit`, `ArrivalPoint`, `ExitFront`). 규칙은 docs/content-maps.md
+- `src/play/room.h/.cpp`: 방 한 개의 인원, 방장, 닉네임, 시작 칸(slot). 소켓과 시간을 모른다. 맵마다 `MapRuntime`(World, ResourceField, StructureSet, 고정 물체)을 갖고, 방 틱은 `Room::tick()` 하나다(`Room::Step`이 모든 맵을 같은 틱에 돌린 뒤 출입구를 판정하고, 넘어간 사람은 `TakeMapChanges`). 하루와 잠도 여기 있다: 방 시계(`day`, `day_start_tick`, `RestoreClock`/`ExportClock`), `Sleep`, `ApplyInput`(잠든 사람의 입력을 버림), `ShouldEndDay`(모두 잠듦/강제), `RunNight`(완공 → 모두 깨워 농장 맵의 아침 위치로 → 모든 맵 재생 → 날 넘김, 순서 고정), `TakeSleepChange`(잠든 사람 목록이 바뀌었을 때만). 규칙은 docs/content-day.md
 - `src/play/landmark.h`: 고정 물체(`Landmark`, 지금은 시작 집 하나)를 설정에서 만든다. 구조물과 달리 번호와 상한이 없고 저장하지 않는다. 이동을 막고(`World::SetFixedObstacles`), 그 위에 지을 수 없고, 노드가 그 위에 생기지 않는다
-- `src/play/resources.h/.cpp`: 한 방의 자원 노드(고정 시드 배치, 체력, 고갈, 밤 정산의 재생과 낮의 재생 재시도, 바뀐 노드 모으기). 소켓과 시계를 모르는 순수 계산이고 시간은 틱 번호로만 안다. `Room::Gather`가 거리·쿨다운·인벤토리를 합쳐 판정하고, 판정 순서는 방에 없음 → 잠듦 → 노드 없음 → 고갈 → 너무 멂 → 쿨다운이다. 규칙은 docs/stage4-gather.md, 재생 시점은 docs/content-day.md
+- `src/play/resources.h/.cpp`: 맵 하나의 자원 노드(맵마다 배치 규칙 `NodeLayout`과 노드 번호 범위, 고정 시드 배치, 체력, 고갈, 밤 정산의 재생과 낮의 재생 재시도, 바뀐 노드 모으기). 소켓과 시계를 모르는 순수 계산이고 시간은 틱 번호로만 안다. `Room::Gather`가 거리·쿨다운·인벤토리를 합쳐 판정하고, 판정 순서는 방에 없음 → 잠듦 → 노드 없음 → 고갈 → 너무 멂 → 쿨다운이다. 규칙은 docs/stage4-gather.md, 재생 시점은 docs/content-day.md
 - `src/play/structures.h/.cpp`, `src/play/geometry.h`: 한 방의 구조물(건설 중 → 밤 정산의 완공, 바뀐 구조물 모으기)과 겹침 판정 함수(닿기만 하는 것은 겹침이 아니다, double 계산). `Room::Build`가 거리·겹침(구조물, 살아 있는 노드, **모든 플레이어**)·비용을 판정하며 순서는 방에 없음 → 잠듦 → 종류 → 상한 → 너무 멂 → 건설 구역 밖 → 겹침/맵 밖(시작 집 포함) → 자원 부족이다. `World`는 구조물과 노드를 읽기 전용 포인터로 받아(`AttachObstacles`, 그래서 `Room`은 복사/이동 금지) 이동을 축별로 나눠 막고 벽을 따라 미끄러지게 한다. 규칙은 docs/content-roadmap.md
-- `src/play/game_service.h/.cpp`: 여러 방 관리, 6자리 숫자 코드 발급(충돌 재발급, 생성기 교체 가능), 입장/퇴장/방장 변경/알림, 고정 간격 틱(밀리면 최대 3틱 따라잡고 나머지는 건너뜀). 전송 중 연결이 닫혀도 안전하도록 틱은 "계산 -> 수신자 확보 -> 전송" 순서다. 방마다 이동 → 밤 정산 판정과 정산(많아야 한 번) → 재생 재시도 → 보낼 것 확보이고, 정산한 틱에는 `DayStarted`를 가장 먼저 보낸다. 농장을 열 때 저장된 시계를 되살린다. 연결은 기존 `chat::ChatClient` 인터페이스를 그대로 쓴다
+- `src/play/game_service.h/.cpp`: 여러 방 관리, 6자리 숫자 코드 발급(충돌 재발급, 생성기 교체 가능), 입장/퇴장/방장 변경/알림, 고정 간격 틱(밀리면 최대 3틱 따라잡고 나머지는 건너뜀). 전송 중 연결이 닫혀도 안전하도록 틱은 "계산 -> 수신자 확보 -> 전송" 순서다. 방마다 이동 → 밤 정산 판정과 정산(많아야 한 번) → 재생 재시도 → 보낼 것 확보이고, 정산한 틱에는 `DayStarted`를 가장 먼저 보낸다. 스냅샷과 노드/구조물 변화는 같은 맵 사람에게만, 맵을 넘어간 사람에게는 `MAP_CHANGED`(방 전원) 다음 `MapEntered`를 새 맵의 스냅샷보다 먼저 보낸다. 농장을 열 때 저장된 시계를 되살린다. 연결은 기존 `chat::ChatClient` 인터페이스를 그대로 쓴다
 - `src/client/game_client.cpp`: 대화형 게임 클라이언트(수동 실험용)
 - `src/tools/game_load_client.cpp`: 4단계 게임 부하 생성기(방 R개 x 4명, 열린 루프 입력, 스냅샷 도착 간격/입력 반영 지연/누락/정합성 검사, 생성기 포화 감지, 밤 정산 수. `DayStarted` 다음 스냅샷은 거리 검사를 건너뜀)
 - `proto/ping.proto`, `proto/chat.proto`, `proto/game.proto` → `game_proto` 라이브러리 (빌드 시 코드 생성)

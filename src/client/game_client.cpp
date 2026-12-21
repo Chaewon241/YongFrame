@@ -83,19 +83,19 @@ const char* ResultText(game::protocol::GameResult code) {
     case game::protocol::GAME_NOT_IN_ROOM: return "방에 있지 않습니다";
     case game::protocol::GAME_NICKNAME_TAKEN: return "그 방에 같은 닉네임이 이미 있습니다";
     case game::protocol::GAME_SERVER_BUSY: return "서버가 혼잡합니다 (방 수 상한 등)";
-    case game::protocol::GAME_NODE_NOT_FOUND: return "그 번호의 자원 노드가 없습니다";
+    case game::protocol::GAME_NODE_NOT_FOUND: return "그 번호의 자원 노드가 없습니다 (다른 맵의 노드 포함)";
     case game::protocol::GAME_NODE_DEPLETED: return "노드가 고갈되었습니다 (재생을 기다리는 중)";
     case game::protocol::GAME_TOO_FAR: return "너무 멀리 있습니다 (서버가 아는 내 위치 기준)";
     case game::protocol::GAME_GATHER_COOLDOWN: return "채집 쿨다운 중입니다";
     case game::protocol::GAME_BUILD_INVALID_TYPE: return "모르는 건물 종류입니다";
-    case game::protocol::GAME_BUILD_BLOCKED: return "그 자리에는 지을 수 없습니다 (맵 밖, 건물/나무/돌/사람과 겹침)";
+    case game::protocol::GAME_BUILD_BLOCKED: return "그 자리에는 지을 수 없습니다 (맵 밖, 건물/나무/돌/사람/출입구 앞과 겹침)";
     case game::protocol::GAME_NOT_ENOUGH_RESOURCES: return "자원이 모자랍니다 (집: 목재 20, 석재 10)";
     case game::protocol::GAME_BUILD_TOO_FAR: return "너무 멀리 있습니다 (내 위치에서 500 cm 이내)";
     case game::protocol::GAME_STRUCTURE_LIMIT: return "방의 건물 수 상한입니다";
-    case game::protocol::GAME_BUILD_OUT_OF_ZONE: return "건설 구역(맵 중앙) 밖입니다";
+    case game::protocol::GAME_BUILD_OUT_OF_ZONE: return "지을 수 없는 곳입니다 (건설 구역 밖이거나 농장 맵이 아님)";
     case game::protocol::GAME_LOGIN_REQUIRED: return "농장에는 로그인한 사람만 들어갈 수 있습니다 (/login)";
     case game::protocol::GAME_STORAGE_UNAVAILABLE: return "농장을 불러오거나 만들지 못했습니다 (서버 저장소 오류)";
-    case game::protocol::GAME_SLEEP_TOO_FAR: return "시작 집이나 완공된 집 앞(150 cm 이내)에서만 잘 수 있습니다";
+    case game::protocol::GAME_SLEEP_TOO_FAR: return "농장 맵의 시작 집이나 완공된 집 앞(150 cm 이내)에서만 잘 수 있습니다";
     case game::protocol::GAME_SLEEPING: return "잠든 동안에는 할 수 없습니다 (/wake)";
     default: break;
   }
@@ -177,7 +177,8 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
                 << "  /move <dx> <dy>         이동 방향 (길이 1 이하, 예: /move 1 0). 서버가 계속 그 방향으로 움직인다\n"
                 << "  /stop                   정지 (방향 0, 0)\n"
                 << "  /snap <N>               N틱마다 위치 출력 (0이면 끔, 20이면 초당 1번)\n"
-                << "  /nodes                  자원 노드 목록(번호, 종류, 위치, 체력, 내 위치에서의 거리)\n"
+                << "  /map                    내 맵, 출입구 위치, 다른 사람이 있는 맵\n"
+                << "  /nodes                  지금 맵의 자원 노드 목록(번호, 종류, 위치, 체력, 내 위치에서의 거리)\n"
                 << "  /gather [번호]          노드를 한 번 친다 (번호를 생략하면 가장 가까운 살아 있는 노드)\n"
                 << "  /build <x> <y>          그 자리(100 cm 격자로 맞춰짐)에 집을 짓는다. 내 위치에서 500 cm 이내, 목재 20 + 석재 10\n"
                 << "  /structures             건물 목록(번호, 위치, 건설 중/완료)\n"
@@ -271,6 +272,8 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
       PrintClock();
     } else if (command == "/nodes") {
       PrintNodes();
+    } else if (command == "/map") {
+      PrintMap();
     } else if (command == "/gather") {
       std::uint32_t node_id = 0;
       if (!(words >> node_id)) {
@@ -376,9 +379,61 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
     return best;
   }
 
+  static const char* MapKindText(game::protocol::MapKind kind) {
+    switch (kind) {
+      case game::protocol::MAP_FARM: return "농장";
+      case game::protocol::MAP_FOREST: return "숲";
+      case game::protocol::MAP_QUARRY: return "채석장";
+      default: break;
+    }
+    return "알 수 없는 맵";
+  }
+
+  std::string MapName(std::uint32_t map_id) const {
+    const auto it = maps_.find(map_id);
+    return (it != maps_.end() ? std::string(MapKindText(it->second.kind())) : std::string("맵")) + "(" +
+           std::to_string(map_id) + ")";
+  }
+
+  void PrintMap() const {
+    if (maps_.empty()) {
+      std::cout << "맵 정보가 없습니다 (방에 들어가야 받습니다).\n";
+      return;
+    }
+    std::cout << std::fixed << std::setprecision(0);
+    std::cout << "[맵] 나는 " << MapName(my_map_id_) << " @(" << my_x_ << ", " << my_y_ << ")\n";
+    const auto it = maps_.find(my_map_id_);
+    if (it != maps_.end()) {
+      for (const auto& exit : it->second.exits()) {
+        std::cout << "  출입구 -> " << MapName(exit.to_map_id()) << " @(" << exit.x() << ", " << exit.y() << ") 폭 "
+                  << exit.width() << " cm\n";
+      }
+      if (it->second.exits_size() == 0) std::cout << "  출입구 없음\n";
+    }
+    std::cout << "  사람:";
+    for (const auto& [id, name] : names_) {
+      const auto map = player_maps_.find(id);
+      std::cout << ' ' << name << (id == my_player_id_ ? "(나)" : "") << '@'
+                << MapName(map != player_maps_.end() ? map->second : 0);
+    }
+    std::cout << std::defaultfloat << "\n";
+  }
+
+  // 맵에 들어갔을 때(MapEntered) 그 맵의 노드와 건물로 바꾼다.
+  void ReplaceMapContents(const game::protocol::MapState& map) {
+    nodes_.clear();
+    for (const auto& node : map.nodes()) {
+      nodes_[node.node_id()] = NodeInfo{node.kind(), node.x(), node.y(), node.hp(), node.max_hp()};
+    }
+    structures_.clear();
+    for (const auto& structure : map.structures()) {
+      structures_[structure.structure_id()] = structure;
+    }
+  }
+
   void PrintNodes() const {
     if (nodes_.empty()) {
-      std::cout << "노드 정보가 없습니다 (방에 들어가야 받습니다).\n";
+      std::cout << "이 맵(" << MapName(my_map_id_) << ")에는 노드가 없습니다 (숲에 나무, 채석장에 돌이 있습니다).\n";
       return;
     }
     std::cout << std::fixed << std::setprecision(0);
@@ -433,9 +488,16 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
       structures_[structure.structure_id()] = structure;
     }
     names_.clear();
+    player_maps_.clear();
     for (const auto& player : state.players()) {
       names_[player.player_id()] = player.nickname();
+      player_maps_[player.player_id()] = player.map_id();
     }
+    maps_.clear();
+    for (const auto& map : state.maps()) {
+      maps_[map.map_id()] = map;
+    }
+    my_map_id_ = state.map_id();
     clock_ = state.clock();
     sleeping_.assign(state.sleeping_player_ids().begin(), state.sleeping_player_ids().end());
     my_sleeping_ = false;
@@ -444,7 +506,8 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
                 << landmark.height() << " cm\n";
     }
     PrintClock();
-    std::cout << "  자원 노드 " << nodes_.size() << "개 (/nodes 로 목록), 건물 " << structures_.size() << "개 (/structures)\n";
+    std::cout << "  지금 맵 " << MapName(my_map_id_) << " (맵 " << maps_.size() << "개, /map), 자원 노드 " << nodes_.size()
+              << "개 (/nodes 로 목록), 건물 " << structures_.size() << "개 (/structures)\n";
     std::cout << "  방 코드 " << state.room_code() << " / 내 번호 " << state.your_player_id() << " / 방장 번호 "
               << state.host_player_id() << "\n  접속자:";
     for (const auto& player : state.players()) {
@@ -493,15 +556,22 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
         switch (e.kind()) {
           case game::protocol::RoomEvent::PLAYER_JOINED:
             names_[e.player().player_id()] = e.player().nickname();
+            player_maps_[e.player().player_id()] = e.player().map_id();
             std::cout << "[알림] " << e.player().nickname() << " (번호 " << e.player().player_id() << ") 님이 입장했습니다\n";
             break;
           case game::protocol::RoomEvent::PLAYER_LEFT:
             names_.erase(e.player().player_id());
+            player_maps_.erase(e.player().player_id());
             std::cout << "[알림] " << e.player().nickname() << " (번호 " << e.player().player_id() << ") 님이 나갔습니다\n";
             break;
           case game::protocol::RoomEvent::HOST_CHANGED:
             std::cout << "[알림] 방장이 번호 " << e.host_player_id() << (e.host_player_id() == my_player_id_ ? " (나)" : "")
                       << " 로 바뀌었습니다\n";
+            break;
+          case game::protocol::RoomEvent::MAP_CHANGED:
+            player_maps_[e.player().player_id()] = e.map_id();
+            std::cout << "[맵] " << e.player().nickname() << (e.player().player_id() == my_player_id_ ? "(나)" : "")
+                      << " 님이 " << MapName(e.map_id()) << "(으)로 갔습니다\n";
             break;
           default:
             std::cout << "[알림] 알 수 없는 방 이벤트\n";
@@ -512,6 +582,9 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
         game::protocol::WorldSnapshot s;
         if (!parse(s)) break;
         last_tick_ = s.tick();
+        if (s.map_id() != my_map_id_) {
+          return;  // 지금 맵이 아닌 스냅샷은 버린다(서버가 순서를 지키지만 방어용)
+        }
         for (const auto& p : s.players()) {
           if (p.player_id() == my_player_id_) {
             my_x_ = p.x();
@@ -547,6 +620,7 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
       case MessageId::kStructureUpdate: {
         game::protocol::StructureUpdate u;
         if (!parse(u)) break;
+        if (u.map_id() != my_map_id_) return;
         for (const auto& s : u.structures()) {
           structures_[s.structure_id()] = s;
           std::cout << "[건물] 틱 " << u.tick() << ": " << s.structure_id() << "번 @(" << s.x() << ", " << s.y() << ") "
@@ -557,6 +631,7 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
       case MessageId::kResourceUpdate: {
         game::protocol::ResourceUpdate u;
         if (!parse(u)) break;
+        if (u.map_id() != my_map_id_) return;
         if (u.nodes_size() > 5) {  // 밤 정산은 노드를 한꺼번에 되살린다. 한 줄로 줄인다
           for (const auto& changed : u.nodes()) {
             auto it = nodes_.find(changed.node_id());
@@ -605,6 +680,19 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
         sleeping_.clear();
         std::cout << "[새 날] 틱 " << d.tick() << ": " << clock_.day() << "일차 " << FormatGameMinute(GameMinuteNow())
                   << " 시작 (" << (d.forced() ? "02:00 강제 정산" : "모두 잠듦") << "). 모두 깨어나 시작 위치로 옮겨졌습니다\n";
+        return;
+      }
+      case MessageId::kMapEntered: {
+        game::protocol::MapEntered m;
+        if (!parse(m)) break;
+        my_map_id_ = m.map().map_id();
+        player_maps_[my_player_id_] = my_map_id_;
+        my_x_ = m.x();
+        my_y_ = m.y();
+        ReplaceMapContents(m.map());
+        std::cout << std::fixed << std::setprecision(0) << "[맵 들어감] 틱 " << m.tick() << ": " << MapName(my_map_id_)
+                  << " @(" << m.x() << ", " << m.y() << ") / 노드 " << nodes_.size() << "개, 건물 " << structures_.size()
+                  << "개 (/map, /nodes)" << std::defaultfloat << "\n";
         return;
       }
       case MessageId::kRegisterResponse: {
@@ -697,6 +785,9 @@ class GameClientApp : public std::enable_shared_from_this<GameClientApp> {
   std::map<std::uint32_t, NodeInfo> nodes_;  // 방 상태와 ResourceUpdate로 유지하는 노드 목록
   std::map<std::uint32_t, game::protocol::Structure> structures_;  // 방 상태와 StructureUpdate로 유지하는 건물 목록
   std::map<std::uint32_t, std::string> names_;  // 방 안의 사람(번호 -> 닉네임)
+  std::map<std::uint32_t, std::uint32_t> player_maps_;  // 방 안의 사람(번호 -> 있는 맵). 방 상태, 입장, MAP_CHANGED로 유지
+  std::map<std::uint32_t, game::protocol::MapInfo> maps_;  // 방의 맵 정보(방 상태)
+  std::uint32_t my_map_id_ = 0;                 // 지금 내가 있는 맵(방 상태와 MapEntered)
   game::protocol::DayClock clock_;              // 방 상태와 DayStarted로 받은 시계(day 0이면 아직 모름)
   std::uint64_t last_tick_ = 0;                 // 마지막 스냅샷 틱
   std::vector<std::uint32_t> sleeping_;         // 잠든 사람(방 상태와 SleepUpdate)

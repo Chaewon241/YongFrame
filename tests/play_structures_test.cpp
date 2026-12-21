@@ -16,8 +16,11 @@ namespace {
 constexpr float kDt = 0.05f;
 
 // 노드가 없고 허용 거리가 맵 전체인 설정(판정 규칙을 하나씩 따로 시험하기 위해)
+// 맵 하나(kSingle): 노드 겹침과 건설 구역 시험이 농장 맵의 노드와 구역을 쓴다. 기본 구성(맵 여러 개)의 건설 규칙
+// (건설할 수 없는 맵, 출입구 앞)은 play_maps_test.
 PlayConfig OpenField() {
   PlayConfig config;
+  config.map_layout = MapLayout::kSingle;
   config.tree_count = 0;
   config.rock_count = 0;
   config.build_range_cm = 100000.0f;
@@ -27,7 +30,7 @@ PlayConfig OpenField() {
 
 void Tick(Room& room, std::uint32_t ticks) {
   for (std::uint32_t i = 0; i < ticks; ++i) {
-    room.world().Step(kDt);
+    room.Step(kDt);
   }
 }
 
@@ -147,7 +150,7 @@ TEST(RoomBuildTest, TheBuildingStaysUnderConstructionAllDayAndCompletesAtTheNigh
   EXPECT_EQ(room.structures().Find(1)->state, StructureState::kBuilding);
   Tick(room, 5000);
   EXPECT_EQ(room.structures().Find(1)->state, StructureState::kBuilding) << "밤 정산 전에는 하루 종일 건설 중";
-  const std::uint64_t tick = room.world().tick();
+  const std::uint64_t tick = room.tick();
   const NightReport report = room.RunNight(tick, false);
   EXPECT_EQ(report.completed, 1u);
   EXPECT_EQ(room.structures().Find(1)->state, StructureState::kComplete);

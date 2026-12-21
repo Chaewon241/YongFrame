@@ -1,6 +1,6 @@
 # 콘텐츠 조각 2.5: 맵 여러 개 (설계)
 
-> 상태: **구현 전 설계.** 조각 2(하루와 잠, [content-day.md](content-day.md))의 서버 S0-1·S0-2가 끝난 코드 기준으로 썼다. 구현은 **조각 2가 끝난 뒤**(S0-3~S0-6과 Unreal까지, 적어도 서버 S0 전체) 시작한다. 구현 세션은 이 문서와 CLAUDE.md만 읽고 시작할 수 있게 썼다. 기획은 [game-plan.md](game-plan.md) "맵", 조각 순서는 [content-roadmap.md](content-roadmap.md). "사용자 결정"이 아닌 값은 **임의 기본값**이고 `PlayConfig`에서 바꾼다. 측정 합격 기준(완료 기준 13)은 측정 전에 쓴 것이다. 구현 결과는 맨 아래 절에 이어서 적는다.
+> 상태: **서버 S0 완료**(13절, 부하 측정은 스크립트만 준비). Unreal S1~S3는 아직이다. 아래 1~12절은 구현 전에 쓴 설계이고 그대로 둔다. 설계는 조각 2(하루와 잠, [content-day.md](content-day.md))의 서버 S0-1·S0-2가 끝난 코드 기준으로 썼다. 구현 세션은 이 문서와 CLAUDE.md만 읽고 시작할 수 있게 썼다. 기획은 [game-plan.md](game-plan.md) "맵", 조각 순서는 [content-roadmap.md](content-roadmap.md). "사용자 결정"이 아닌 값은 **임의 기본값**이고 `PlayConfig`에서 바꾼다. 측정 합격 기준(완료 기준 13)은 측정 전에 쓴 것이다. 구현 결과는 맨 아래 절에 이어서 적는다.
 
 ## 1. 목표
 
@@ -139,7 +139,7 @@
 한 사람이 받는 순서:
 
 - 맵을 넘어간 틱: `MapEntered` → (지금 순서대로) `WorldSnapshot`(새 맵) → `ResourceUpdate` → `StructureUpdate`. 그 앞에 방 전원 알림인 `RoomEvent{MAP_CHANGED}`가 온다
-- 밤 정산 틱: `DayStarted` → (맵이 바뀌었다면) `MapEntered`(농장) → 나머지는 지금 순서
+- 밤 정산 틱: `DayStarted` → (맵이 바뀌었다면) `RoomEvent{MAP_CHANGED}` → `MapEntered`(농장) → 나머지는 지금 순서(`MAP_CHANGED`의 자리는 구현에서 정했다, 13절)
 
 **같은 틱의 변화와 맵 이동:** 맵을 넘어간 틱에 옛 맵에서 생긴 변화(예: 같은 틱에 다른 사람이 숲의 나무를 침)는 그 사람에게 보내지 않는다. 새 맵의 상태는 `MapEntered`가 그 틱 끝의 값으로 담는다. 다시 옛 맵에 들어가면 그때의 `MapEntered`가 최신 상태를 준다. 그래서 놓치는 변화가 없다.
 
@@ -283,4 +283,171 @@ message MapState {
 
 ## 13. 구현 결과
 
-(구현 세션이 채운다: 정한 세부 사항, 고친 기존 시험과 `kSingle`로 돌린 시험, 검증 결과, 변형 검증 결과, 측정 결과 요약, 알려진 한계.)
+### 13.1 서버 S0 (완료)
+
+완료 기준 1~12와 14, 15를 충족했다. 13(부하 측정)은 스크립트만 준비했다. 16, 17(Unreal)은 아직이다.
+
+**구조**
+
+- `src/play/maps.h/.cpp`(새 파일)
+  - 맵 정의: `MapDef`, `MapExit`, `MapKind`, `MakeMaps`, `MakeSingleMap`
+  - 출입구 판정 순수 함수: `FindCrossingExit`, `FindExitTo`, `ExitFront`, `ArrivalPoint`
+- `Room`
+  - 맵마다 `MapRuntime{def, landmarks, World, ResourceField, StructureSet}`을 가진다.
+  - 방 틱은 `Room::tick()` 하나다. `Room::Step`이 모든 맵의 `World`를 같은 틱에 돌린 뒤 출입구를 판정한다.
+  - 출입구 판정은 사람 번호 순서로 한다. 한 틱에 많아야 한 번 넘어가고, 잠든 사람은 넘어가지 않는다.
+  - 시계, 쿨다운, 복원은 방 틱을 쓴다.
+- `ResourceField`
+  - 맵 하나의 배치 규칙 `NodeLayout`을 받는다: 시드, 첫 번호, 구역, 금지 직사각형, 도착 선분.
+  - `Find`는 자기 번호 범위만 찾으므로 다른 맵의 노드는 "없음"이다.
+- `World`: 좌표를 주고 넣는 함수(`InsertPlayer`, 막히면 가장 가까운 빈 자리)와 `ExtractPlayer`, `PlacePlayer`가 생겼다.
+- `GameService`: 틱마다 맵별로 스냅샷, 노드 변화, 구조물 변화를 모은 뒤 사람마다 자기 맵 것만 보낸다.
+
+**정한 세부 사항** (설계에 없거나 설계보다 구체적인 것)
+
+1. **도착 자리 조건:** 도착 자리를 찾을 때 "도착 맵의 넘어가는 구역이 아닐 것"을 조건으로 더했다.
+   - 기본값에서는 도착 자리가 막힐 수 없어(출입구 앞 건설 금지, 노드의 도착 둘레 금지) 작동하지 않는 방어 장치다.
+   - 설정이 잘못되어도 왔다 갔다 하지 않게 한다.
+2. **밤 정산 틱의 알림 순서:** `DayStarted` → `RoomEvent{MAP_CHANGED}` → `MapEntered`(농장) → 스냅샷 → 노드/구조물 변화 → `SleepUpdate`.
+   - 5.6의 밤 정산 줄에는 `MAP_CHANGED`의 자리가 없었다. `DayStarted` 바로 뒤에 두었다.
+   - 넘어간 틱의 규칙(`MAP_CHANGED`가 `MapEntered` 앞)과도 맞는다.
+3. **같은 틱에 넘어가고 밤 정산된 사람:** `MAP_CHANGED`를 일어난 순서대로 두 번 받는다(숲, 그다음 농장). `MapEntered`는 마지막 맵(농장)으로 한 번만 받는다.
+   - **Unreal은 `MAP_CHANGED`마다 `MapEntered`를 기대하면 안 된다.**
+4. **`맵{이동=N}` 통계:** 출입구로 넘어간 횟수만 센다. 밤 정산의 농장 이동과 시험용 `PlaceMember`는 세지 않는다.
+5. **맵 시드:** 맵 0은 `layout_seed` 그대로라 `kSingle` 배치가 조각 2와 같다. 다른 맵은 `layout_seed ^ (map_id * 0xD1B54A32D192ED03)`.
+6. **숲과 채석장:** 중앙 비움이 없다(반지름 0). 맵 전체에 노드를 놓고 가장자리 여백은 200 cm다.
+7. **사람이 없는 맵의 변화:** 매 틱 꺼내 버린다. 들어갈 때 `MapEntered`가 최신 상태를 주므로 놓치는 것이 없다. 남겨 두면 들어갈 때 같은 내용을 `ResourceUpdate`로 한 번 더 보낸다(M25).
+8. **맵별 수신자:** 설계 8절의 `RecipientsOf(room, map_id)` 대신, 틱이 사람마다 연결과 그 사람의 맵을 한 번에 모은다. 동작은 같다.
+9. **`kSingle` 구성:** 맵 하나(농장, 노드 50, 구역, 시작 집, 출입구 없음)이고 조각 2와 같다. `MapLayoutTest.TheSingleLayoutIsOneMapWithTheOldNodesZoneAndNoExits`가 노드 하나하나를 비교한다.
+10. **실행 옵션과 도구**
+    - 서버: `--map-layout maps|single`(기본 maps)
+    - `game_client`: `/map`(내 맵, 출입구, 사람별 맵)
+    - `game_load_client`: `--map-hop <초>`
+      - 플레이어마다 약 N초에 한 번 이웃 맵 출입구로 걸어가 넘어갔다 돌아온다. 주기는 0.5~1.5배로 흩뜨린다.
+      - 돌아온 뒤 600 cm 걸어 나온다.
+      - 숲의 나무에 막히면 30초 뒤 포기하고 무작위 걸음으로 돌아간다.
+
+**값** (`PlayConfig`, 임의 기본값)
+
+| 항목 | 값 |
+| --- | --- |
+| 출입구 폭 | 400 cm |
+| 넘어가는 거리 | 50 cm(경계 포함) |
+| 도착 거리 | 150 cm |
+| 출입구 앞 비움 | 300 cm |
+| 도착 둘레 비움 | 200 cm |
+| 출입구 | 농장 서쪽 (0, 2500) ↔ 숲 동쪽 (5000, 2500), 농장 동쪽 (5000, 2500) ↔ 채석장 서쪽 (0, 2500). 넘어가는 y 범위 2,300~2,700 |
+| 도착 x | 농장→숲 4,850, 숲→농장 150, 농장→채석장 150, 채석장→농장 4,850. y는 유지 |
+| 출입구 앞 직사각형 | 서쪽 x 0~300, 동쪽 x 4,700~5,000. y 2,300~2,700 |
+| 노드 | 숲 나무 1~30, 채석장 돌 31~50 |
+
+**고친 기존 시험과 `kSingle`로 돌린 시험**
+
+맵과 무관한 성질을 보는 시험은 설정 도우미에 `map_layout = kSingle`을 넣어 단언을 바꾸지 않고 그대로 두었다. 같은 성질을 맵 여러 개 규칙으로 보는 시험은 새로 썼다.
+
+| 파일 | `kSingle`로 돌린 대상 | 이유 |
+| --- | --- | --- |
+| `play_resources_test` | `RoomGatherTest` 전체 | 채집 규칙(순서, 쿨다운, 고갈)은 맵과 무관하다. 노드가 사람과 같은 맵에 있어야 한다 |
+| `play_collision_test` | `CollisionTest` 전체 | 노드를 사람과 같은 맵에 둬야 충돌을 볼 수 있다 |
+| `play_structures_test` | `RoomBuildTest`, `RoomBuildZoneTest` | 건설 구역은 `kSingle`에만 있는 규칙이다. 기본 구성의 건설 규칙은 `play_maps_test`가 본다 |
+| `play_day_test` | `NightTest` 5개 | 농장 맵 노드의 재생을 다룬다. 맵 여러 개의 밤 정산은 `MapNightTest`가 본다 |
+| `game_service_test` | `GatherServiceTest`, `BuildServiceTest`, `BuildZoneServiceTest`, `DayServiceTest` | 응답과 방 전원 알림을 맵과 상관없이 본다. 맵별 수신과 순서는 `MapServiceTest`가 본다 |
+| `game_integration_test` | `BuildServerConfig`, `GatherServerConfig`, `GatheringFromTheStartPositionIsTooFarWithDefaultRange` | 같은 이유 |
+| `farm_service_test`, `farm_integration_test`, `account_mysql_test` | `ClockConfig`, `FarmConfig`, `FarmServerConfig` | 농장에서 바로 채집한다. 저장 규칙은 맵과 무관하다 |
+
+- 옮기거나 다시 쓴 시험
+  - `GameServiceTest.RoomStateCarriesEveryNode…`는 `GatherServiceTest`(`kSingle`)로 옮겼다. 기본 구성은 새 `MapServiceTest.TheRoomStateCarriesTheFarmMapEveryMapsInfoAndEveryonesMap`이 본다.
+  - `GatheringFromTooFarAwayIsRejectedByTheServerPosition`은 기본 구성에서 숲의 나무로부터 1,000 cm 떨어진 곳으로 다시 썼다.
+- 방 틱이 `Room`으로 옮겨져 네 파일의 호출만 바꿨다: `room.world().Step` → `room.Step`, `room.world().tick()` → `room.tick()`.
+- 검증자 판단: `kSingle`로 돌린 시험이 지나는 코드(`Gather`, `Build`, `RunNight`, 충돌, 쿨다운)는 기본 구성과 같은 경로다. 그래서 전환이 시험의 의도를 약하게 만들지 않았다. 기본 구성에서만 도는 코드(출입구, 건설 가능 여부, 노드 번호 범위, 맵별 수신)는 새 `Map*` 시험이 따로 본다.
+
+**새 시험과 개수**
+
+- 새 시험
+  - `play_maps_test` 40개(구현 33, 보강 7)
+  - `MapServiceTest` 13개(구현 11, 보강 2)
+  - `FarmMaps` 2개
+  - 통합 시험 2개: `WalkingThroughTheWestExitEntersTheForestAndWalkingBackReturnsToTheFarm`, `ADisconnectRightWhenCrossingDoesNotBreakTheRoom`. 각각 `_io4`로도 돈다.
+  - `GameServerOnlyIdTest`의 `kMapEntered` 경우
+- **ctest: 746개 등록, 709개 통과, 37개 건너뜀(MySQL), 실패 0**(조각 2 끝 685/648/37). 줄어든 시험은 없다.
+- 저장 스키마와 마이그레이션은 바뀌지 않았다. 옛 농장의 집은 기본 구성에서 농장 맵의 같은 좌표로 열린다(`FarmMaps`).
+
+**변형 검증** (`verifier`)
+
+방법: 변형을 하나씩 심고, Debug로 빌드하고, 단위·통합 시험 12개를 돌린 뒤 되돌렸다.
+- 시험 12개: `play_maps_test`, `play_day_test`, `play_resources_test`, `play_structures_test`, `play_collision_test`, `play_room_test`, `play_world_test`, `game_service_test`, `farm_service_test`, `farm_persistence_test`, `game_integration_test`, `farm_integration_test`
+- 변형 목록: 완료 기준 14의 19가지(경계와 변종을 나눠 34개, M01~M19)와 빠진 곳을 보려고 더한 18가지(M20~M37), 모두 52가지다.
+
+결과:
+- 43가지는 처음부터 잡혔다.
+- 9가지는 시험을 보강한 뒤 다시 심어 잡혔다.
+- 동등 변형은 없고, 기능 버그는 찾지 못했다.
+- 한 시간 넘게 걸려 이후 조각은 두 단계 검증으로 바꿨다(`.claude/agents/verifier.md` 3절).
+
+| 번호 | 변형 | 결과 | 잡은 시험(일부) |
+| --- | --- | --- | --- |
+| M01 | 넘어가는 거리 `<=` → `<` | 잡음 | `TheCrossDistanceIsInclusiveOnTheWest/EastExit` |
+| M02a/b | 출입구 폭 끝(2,300.0/2,700.0)을 바깥으로 | 잡음 | `BothEndsOfTheExitWidthAreInside…` |
+| M03 | 도착 거리를 50으로 | 잡음 | `ArrivalIsInsideTheOppositeExit…`, `ComingBackArrivesInside…` |
+| M04/M04b | 넘어갈 때 방향 / 입력 번호를 지움 | 잡음 | `ArrivalIsInsideTheOppositeExit…` |
+| M05 | 잠든 사람도 넘어감 | 잡음 | `ASleepingPlayerDoesNotCross` |
+| M06 | 맵별 수신자를 방 전원으로 | 잡음 | `SnapshotsNodeChangesAndBuildingsReachOnlyTheSameMap` 외 |
+| M07 | 스냅샷에 다른 맵 사람 포함 | 잡음 | 같음, `CrossingTellsTheRoom…` |
+| M08/M08b | 노드 / 구조물 변화를 방 전원에게 | 잡음 | `SnapshotsNodeChanges…` |
+| M09 | `MapEntered` 누락 | 잡음 | `CrossingTellsTheRoom…`, `ComingBackToTheForest…` |
+| M10 | `MapEntered`를 스냅샷 뒤에 | 잡음 | `CrossingTellsTheRoom…`, `TheNightSends…` |
+| M10b/c | 밤 정산 틱에 `DayStarted` / `MAP_CHANGED` 순서를 바꿈 | 잡음 | `TheNightSends…`, `ACrossingInTheTickOfTheNight…` |
+| M11 | `MAP_CHANGED`를 본인에게만 | 잡음 | `CrossingTellsTheRoom…` |
+| M12 | 다른 맵 노드 채집 허용 | 잡음 | `GatheringANodeOfAnotherMap…` |
+| M13 | 숲에서 건설 허용 | 잡음 | `BuildingInTheForestOrQuarry…` |
+| M14/M14b | 출입구 앞 건설 허용 / 닿음을 겹침으로 | 잡음 | `TheWholeFarmMapIsBuildable…`, `AHouseThatOnlyTouches…` |
+| M14c | 서쪽 출입구 앞만 검사 | 시험 보강 뒤 잡음 | `TheFarmsEastExitFrontIsBlockedToo…`(새로) |
+| M15 | 노드 배치에서 출입구 앞 금지 뺌 | 시험 보강 뒤 잡음 | `NodesKeepOutOfTheExitFrontsEvenWithoutTheArrivalClearance`(새로) |
+| M15b/c | 도착 둘레 금지 뺌 / 재생에서 금지 구역 뺌 | 잡음 | `RespawnedNodesStayClearOfTheExitsOverManyNights` |
+| M16/M16b | 밤 정산에서 농장으로 옮기지 않음 / 옮기되 기록 안 함 | 잡음 | `EveryoneWakesOnTheFarm…`, `TheNightSends…` |
+| M17 | 밤 정산에서 숲·채석장 노드를 재생하지 않음 | 잡음 | `TheNightRespawnsDepletedNodesOnEveryMap…` |
+| M17c | 숲·채석장 재생을 농장으로 옮기기 전에 | 시험 보강 뒤 잡음 | `EveryoneLeavesTheForestBeforeItsNodesRespawn…`(새로) |
+| M18a/b/c | 사람 없는 맵은 틱을 안 셈(+ 쿨다운 / 시계가 맵 틱을 씀) | 잡음 | `EveryMapKeepsTheRoomTick…`, `TheGatherCooldownCounts…`, `TheClockRunsTheSame…` |
+| M19a/b/c | 늦은 입장자의 `maps` / `players[].map_id` 누락, `nodes`에 모든 맵 | 잡음 | `TheRoomStateCarriesTheFarmMap…`, `FarmMaps` |
+| M20~M22 | 건설 판정 순서: 건설 불가 맵을 겹침 뒤 / 자원 부족 뒤 / 너무 멂 앞으로 | 잡음 | `TheMapRulesSitWhereTheJudgementOrderPutsThem`, `BuildingInTheForestOrQuarryIsOutOfZoneAfterTheRangeCheck` |
+| M23 | 낮 재생 재시도를 농장 맵만 | 시험 보강 뒤 잡음 | `TheDayRetryRunsOnEveryMap…`(새로) |
+| M24 | 재생 자리에서 피할 것을 늘 농장 맵에서 | 시험 보강 뒤 잡음 | 같음 |
+| M25 | 받을 사람 없는 맵의 변화를 비우지 않음(나중에 다시 보냄) | 시험 보강 뒤 잡음 | `ChangesOfAnEmptyMapAreNotReplayed…`(새로) |
+| M26 | `MapEntered` 도착 좌표 누락 | 잡음 | `CrossingTellsTheRoom…` |
+| M27 | `MAP_CHANGED.map_id`를 떠난 맵으로 | 잡음 | `CrossingTellsTheRoom…` |
+| M28 | `맵{이동=}`이 밤 정산 이동도 셈 | 잡음 | `TheNightSends…` |
+| M29 | 노드 번호 범위 상한 하나 어긋남 | 잡음 | 4개 시험(Debug 범위 단언) |
+| M30 | 노드 번호를 맵마다 1부터 | 잡음 | `TheDefaultIsAFarmAForestAndAQuarry…` |
+| M31 | 도착 자리의 "넘어가는 구역 밖" 조건 제거 | 시험 보강 뒤 잡음 | `ABlockedArrivalSpotNeverPutsThePlayerBack…`(새로) |
+| M32 | 맵 이동 몸을 번호 순서 무시하고 뒤에 붙임 | 잡음 | `TheNightSends…` |
+| M33 | 동쪽 출입구 앞 깊이 0 | 시험 보강 뒤 잡음 | `ExitFrontsAreTheDesignRectangles…`(새로) |
+| M34 | 출입구 판정을 이동 계산 전에 | 잡음 | `ArrivalIsInsideTheOppositeExit…` |
+| M35 | 나갈 때 농장 월드에서만 뺌 | 잡음 | `LeavingFromAnotherMapRemovesTheBody…` |
+| M36 | 잠 판정을 늘 농장 맵 기준으로 | 잡음 | `OnlyTheFarmHasAPlaceToSleep` |
+| M37 | `MapState`에서 구조물 누락 | 시험 보강 뒤 잡음 | `ComingBackToTheFarmShowsAHouseBuiltWhileAway`(새로) |
+
+- **M15:** 기본값에서는 도착 둘레(200 cm)가 출입구 앞(300 cm)을 거의 덮는다. 덮이지 않는 띠가 10 cm쯤이라 드러나지 않았다. 도착 둘레를 0으로 둔 시험을 더했다.
+- **M31:** 기본값에서는 작동하지 않는 방어 장치다(세부 사항 1). 출입구 앞 비움을 0으로 두고 도착 자리에 집을 놓는 시험을 더했다.
+  - 이 장치 때문에 M03에서도 실제로 되돌아가지는 않는다.
+  - M03은 정확한 도착 좌표를 보는 시험이 잡는다.
+- **M25:** 상태를 틀리게 하지 않는다(꺼낼 때의 현재 값을 싣는다). 다만 맵에 들어갈 때 같은 내용을 한 번 더 보낸다.
+
+**부하 측정** (완료 기준 13): `results/stage4/run-maps.ps1`을 준비했고 실행하지 않았다.
+- 구성은 A, B, C를 번갈아 3회씩이다.
+  - A = `--map-layout single`
+  - B = 기본 구성
+  - C = 기본 구성 + 생성기 `--map-hop 10`
+- 방 400개, `--io-threads 0`으로 잰다.
+- 실행 전에 Release 빌드가 필요하다. 지금의 Release `game_load_client`에는 `--map-hop`이 없다. 스크립트가 `--help`로 이것을 확인하고 없으면 멈춘다.
+- 결과는 `results/stage4/maps.md`에 정리한다.
+
+**알려진 한계**
+
+- 출입구는 가장자리 가운데에 고정이다.
+- 사람끼리 충돌이 없어 같은 도착 자리에 여럿이 겹칠 수 있다.
+- 맵을 모르는 지금의 Unreal 클라이언트는 새 서버에서 노드를 보지 못한다(6절). 조각 2 PIE는 별도로 빌드해 둔 조각 2 서버(`game_server.slice2.exe`)나 `--map-layout single`로 한다. single로 켜도 스냅샷에 새 필드는 붙지 않는다(`map_id`가 0이라 직렬화되지 않음).
+- 조각 1부터 있던 것: 건설 요청의 NaN이나 아주 큰 좌표는 너무 멂보다 먼저 `GAME_BUILD_BLOCKED`로 거부된다.
+
+### 13.2 Unreal S1~S3
+
+(아직 하지 않았다. 위 값 표와 세부 사항 3을 `unreal-cpp`에 넘긴다.)

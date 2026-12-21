@@ -99,27 +99,64 @@ void World::SpawnPosition(std::uint32_t slot, float& out_x, float& out_y) const 
   float y = config_.map_height_cm * 0.5f + offset.y;
 
   // 그 자리에 구조물이나 노드가 있으면(늦게 입장했는데 중앙에 집을 지은 경우) 갇히지 않게 가까운 빈 자리로 옮긴다.
-  if (HasObstacles() && !IsFree(x, y)) {
-    bool found = false;
-    for (int ring = 1; ring <= kSpawnSearchRings && !found; ++ring) {
-      for (int dy = -ring; dy <= ring && !found; ++dy) {
-        for (int dx = -ring; dx <= ring && !found; ++dx) {
-          if (std::max(std::abs(dx), std::abs(dy)) != ring) {
-            continue;  // 이 고리의 바깥 테두리만 본다
-          }
-          const float try_x = x + static_cast<float>(dx * kSpawnSearchStep);
-          const float try_y = y + static_cast<float>(dy * kSpawnSearchStep);
-          if (IsFree(try_x, try_y)) {
-            x = try_x;
-            y = try_y;
-            found = true;
-          }
+  ResolveSpot(x, y, nullptr);
+  out_x = x;
+  out_y = y;
+}
+
+void World::ResolveSpot(float& x, float& y, const SpotFilter& filter) const {
+  const bool fine_here = (!HasObstacles() || IsFree(x, y)) && (!filter || filter(x, y));
+  if (fine_here) {
+    return;
+  }
+  for (int ring = 1; ring <= kSpawnSearchRings; ++ring) {
+    for (int dy = -ring; dy <= ring; ++dy) {
+      for (int dx = -ring; dx <= ring; ++dx) {
+        if (std::max(std::abs(dx), std::abs(dy)) != ring) {
+          continue;  // 이 고리의 바깥 테두리만 본다
+        }
+        const float try_x = x + static_cast<float>(dx * kSpawnSearchStep);
+        const float try_y = y + static_cast<float>(dy * kSpawnSearchStep);
+        if (IsFree(try_x, try_y) && (!filter || filter(try_x, try_y))) {
+          x = try_x;
+          y = try_y;
+          return;
         }
       }
     }
   }
-  out_x = x;
-  out_y = y;
+}
+
+bool World::InsertPlayer(PlayerBody body, const SpotFilter& filter) {
+  if (Find(body.id) != nullptr) {
+    return false;
+  }
+  ResolveSpot(body.x, body.y, filter);
+  // 번호 순서를 지킨다(스냅샷의 사람 순서가 입장 순서와 같게). AddPlayer는 늘 가장 큰 번호라 뒤에 붙는다.
+  const auto at = std::find_if(players_.begin(), players_.end(), [&](const PlayerBody& other) { return other.id > body.id; });
+  players_.insert(at, body);
+  return true;
+}
+
+bool World::ExtractPlayer(std::uint32_t id, PlayerBody& out) {
+  const auto it = std::find_if(players_.begin(), players_.end(), [id](const PlayerBody& body) { return body.id == id; });
+  if (it == players_.end()) {
+    return false;
+  }
+  out = *it;
+  players_.erase(it);
+  return true;
+}
+
+bool World::PlacePlayer(std::uint32_t id, float x, float y, const SpotFilter& filter) {
+  PlayerBody* body = FindMutable(id);
+  if (body == nullptr) {
+    return false;
+  }
+  ResolveSpot(x, y, filter);
+  body->x = x;
+  body->y = y;
+  return true;
 }
 
 void World::AddPlayer(std::uint32_t id, std::uint32_t slot) {

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "play/geometry.h"
+#include "play/maps.h"
 #include "play/play_config.h"
 
 namespace game::play {
@@ -29,14 +30,18 @@ struct Landmark {
   }
 };
 
-// 설정에서 고정 물체 목록을 만든다. 시작 집 너비나 높이가 0 이하이면 시작 집이 없다.
-inline std::vector<Landmark> MakeLandmarks(const PlayConfig& config) {
+// 설정에서 맵 하나의 고정 물체 목록을 만든다. 시작 집은 시작 집이 있는 맵(농장)에만 있고, 시작 집 너비나 높이가 0
+// 이하이면 없다. 좌표는 그 맵의 좌표다(docs/content-maps.md 8절).
+inline std::vector<Landmark> MakeLandmarks(const PlayConfig& config, const MapDef& map) {
   std::vector<Landmark> out;
-  if (config.farmhouse_width_cm > 0.0f && config.farmhouse_height_cm > 0.0f) {
+  if (map.has_farmhouse && config.farmhouse_width_cm > 0.0f && config.farmhouse_height_cm > 0.0f) {
     out.push_back(Landmark{LandmarkKind::kFarmhouse, config.farmhouse_x_cm, config.farmhouse_y_cm,
                            config.farmhouse_width_cm, config.farmhouse_height_cm});
   }
   return out;
 }
+
+// 농장 맵의 고정 물체.
+inline std::vector<Landmark> MakeLandmarks(const PlayConfig& config) { return MakeLandmarks(config, MakeSingleMap(config)); }
 
 }  // namespace game::play

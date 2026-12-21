@@ -23,6 +23,7 @@ namespace game::testing_support {
 inline const std::vector<MessageId> kGameSkip = {MessageId::kWorldSnapshot, MessageId::kRoomEvent,
                                                   MessageId::kResourceUpdate, MessageId::kStructureUpdate,
                                                   MessageId::kSleepUpdate,    MessageId::kDayStarted,
+                                                  MessageId::kMapEntered,
                                                   MessageId::kPresenceNotice, MessageId::kChatBroadcast};
 
 inline protocol::CreateRoomResponse CreateRoom(BlockingClient& c, const std::string& nickname) {

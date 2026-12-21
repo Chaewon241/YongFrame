@@ -161,6 +161,19 @@ build\windows-local\Release\game_server.exe --port 17777 --log-level debug --sta
 
 위 집 짓기 표의 `StructureUpdate{… BUILDING, ready_tick=100}`은 조각 2 이전 규칙의 예다(인코딩은 그대로 맞지만, 지금 서버는 건설 중이면 `ready_tick`을 0으로 보낸다. 이 표의 마지막 줄). 마지막에서 두 번째 줄의 `10 F8 D8 FF FF FF FF FF FF FF 01`이 음수 `day_start_tick`(-5000)이다. `int64` 음수는 varint 10바이트가 된다(`sint64`가 아니다).
 
+맵 여러 개(조각 2.5, [content-maps.md](content-maps.md)). 같은 방법(`protoc --encode`, 서버의 `proto/game.proto`)으로 만든 값이다. 맵 0(농장), 종류 `MAP_FARM`(0), 고정 물체 종류 `FARMHOUSE`(0)처럼 0인 값은 생략된다.
+
+| 내용 | 프레임 전체 (16진수) |
+| --- | --- |
+| `MapEntered{tick=100, map{map_id=1, nodes=[{node_id=1, TREE, x=1000, y=1200, hp=3, max_hp=3}]}, x=4850, y=2500}` (농장 → 숲) | `00 00 00 24` `00 7E` `08 64 12 14 08 01 12 10 08 01 1D 00 00 7A 44 25 00 00 96 44 28 03 30 03 1D 00 90 97 45 25 00 40 1C 45` |
+| `MapEntered{tick=64, map{map_id=0, landmarks=[FARMHOUSE (2500, 2850) 400x300]}, x=2400, y=2400}` (밤 정산으로 농장) | `00 00 00 26` `00 7E` `08 40 12 16 22 14 15 00 40 1C 45 1D 00 20 32 45 25 00 00 C8 43 2D 00 00 96 43 1D 00 00 16 45 25 00 00 16 45` |
+| `RoomEvent{MAP_CHANGED, player{2, "bob", map_id=1}, host=1, map_id=1}` | `00 00 00 13` `00 6E` `08 03 12 09 08 02 12 03 62 6F 62 18 01 18 01 20 01` |
+| `WorldSnapshot{tick=5, players=[{1, x=4850, y=2500}], map_id=1}` | `00 00 00 14` `00 6F` `08 05 12 0C 08 01 15 00 90 97 45 1D 00 40 1C 45 18 01` |
+| `ResourceUpdate{tick=3, nodes=[{node_id=31, hp=0, x=1000, y=1200}], map_id=2}` | `00 00 00 14` `00 70` `08 03 12 0C 08 1F 1D 00 00 7A 44 25 00 00 96 44 18 02` |
+| `CreateRoomResponse{OK, state{room_code="000042", your=1, host=1, players=[1:"alice"], maps=[{0, FARM, 5000x5000, exits=[{to 1, (0, 2500), 400}, {to 2, (5000, 2500), 400}]}, {1, FOREST, 5000x5000, exits=[{to 0, (5000, 2500), 400}]}]}}` (`map_id`=0, 빈 `nodes` 생략) | `00 00 00 69` `00 65` `12 65 0A 06 30 30 30 30 34 32 10 01 18 01 22 09 08 01 12 05 61 6C 69 63 65 5A 2B 1D 00 40 9C 45 25 00 40 9C 45 2A 0C 08 01 1D 00 40 1C 45 25 00 00 C8 43 2A 11 08 02 15 00 40 9C 45 1D 00 40 1C 45 25 00 00 C8 43 5A 1F 08 01 10 01 1D 00 40 9C 45 25 00 40 9C 45 2A 0F 15 00 40 9C 45 1D 00 40 1C 45 25 00 00 C8 43` |
+
+`RoomEvent`의 `player.map_id`(3, `18 01`)와 `host_player_id`(3, `18 01`)는 태그 바이트가 같지만 들어 있는 메시지가 다르다(앞은 `PlayerInfo` 안, 뒤는 `RoomEvent`). 지금 서버는 이 표의 마지막 줄처럼 입장 응답의 `nodes`를 비워 보낸다. 그래서 맵을 모르는 클라이언트는 나무와 돌을 보지 못한다.
+
 `float`은 Protobuf가 4바이트 little-endian으로 인코딩한다(`1.0` = `00 00 80 3F`). 프레임 헤더(길이, ID)는 big-endian이다.
 
 ### 터미널로 같은 것을 먼저 해 보기

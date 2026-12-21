@@ -17,6 +17,10 @@
 //  - 반영되지 않은 입력, 끊긴 연결, 서버 CPU/메모리, 받은 스냅샷 대역폭
 //  - 밤 정산(DayStarted) 수신 수(docs/content-day.md 완료 기준 12). DayStarted 다음 스냅샷은 아침 위치로 순간이동하므로
 //    그 한 번은 틱당 이동 거리 검사를 건너뛴다. 다른 새 메시지(SleepUpdate 등)는 읽고 버린다.
+//  - 맵 여러 개(docs/content-maps.md): 스냅샷은 내 맵 사람만 담으므로 인원 검사는 "내 맵에 있다고 알려진 사람 수"와
+//    비교한다(방 상태, 입장/퇴장, RoomEvent{MAP_CHANGED}, MapEntered로 안다). MapEntered 다음 스냅샷은 내 위치가 새 맵으로
+//    바뀌므로 거리 검사를 한 번 건너뛰고, 맵을 옮긴 사람은 이전 위치를 지운다. --map-hop이면 플레이어마다 약 N초에 한 번
+//    이웃 맵의 출입구로 걸어가 넘어갔다가 돌아온다(측정 구간의 MapEntered 수를 출력한다).
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -85,6 +89,7 @@ struct Options {
   std::uint32_t server_pid = 0;
   std::string label;
   std::string csv_path;
+  std::uint32_t map_hop_s = 0;       // 0이면 끔. N이면 플레이어마다 약 N초에 한 번 이웃 맵에 다녀온다
 
   // 합격 기준 (docs/stage4.md에서 측정 전에 확정한 값)
   double min_room_rate = 0.999;
@@ -106,6 +111,7 @@ void PrintUsage(const char* program) {
             << "  --threads <N>           작업 스레드 수 (기본 4)\n"
             << "  --server-pid <PID>      서버 프로세스의 CPU/메모리를 잰다\n"
             << "  --label <이름> / --csv <파일>      결과 이름 / 결과 한 줄을 덧붙일 CSV\n"
+            << "  --map-hop <초>          플레이어마다 약 N초에 한 번 이웃 맵으로 넘어갔다 돌아온다 (기본 0: 끔)\n"
             << "종료 코드: 0 합격, 1 불합격, 2 실행 오류, 3 생성기 포화로 판정 불가\n";
 }
 
@@ -142,6 +148,7 @@ int ParseArgs(int argc, char** argv, Options& o) {
     else if (arg == "--server-pid" && numeric) o.server_pid = number;
     else if (arg == "--label") o.label = value;
     else if (arg == "--csv") o.csv_path = value;
+    else if (arg == "--map-hop" && numeric) o.map_hop_s = number;
     else {
       std::cerr << "알 수 없는 옵션이거나 값이 잘못됨: " << arg << " " << value << "\n";
       return 2;
@@ -243,6 +250,8 @@ struct WorkerCtx {
   std::uint64_t violations = 0, roster_mismatches = 0, disconnects = 0, bytes_received = 0;
   std::uint64_t day_started_received = 0;  // 측정 구간에 받은 DayStarted(연결마다 센다)
   std::uint64_t nights = 0;                // 측정 구간의 밤 정산 수(방마다 한 번: 방장 연결만 센다)
+  std::uint64_t map_entered_received = 0;  // 측정 구간에 받은 MapEntered(맵을 옮긴 횟수, 연결마다 센다)
+  std::uint64_t hop_without_exit = 0;      // --map-hop인데 출입구가 없는 맵이라 다녀오지 못한 연결 수
   std::vector<std::uint32_t> gap_us;      // 스냅샷 도착 간격
   std::vector<std::uint32_t> input_us;    // 입력 반영 지연
   std::vector<std::uint32_t> lag_us;      // 입력 예정 시각 대비 실제 전송 지연
@@ -292,6 +301,11 @@ class GClient : public std::enable_shared_from_this<GClient> {
     if (!in_room_) return;
     std::uniform_real_distribution<double> phase(0.0, 1.0);
     next_input_ = t0 + std::chrono::duration_cast<Clock::duration>(ctx_.input_interval * phase(ctx_.rng));
+    if (ctx_.options.map_hop_s > 0) {
+      // 첫 다녀오기 시각도 흩뜨린다(0~N초 사이).
+      next_hop_ = t0 + std::chrono::duration_cast<Clock::duration>(
+                           std::chrono::duration<double>(static_cast<double>(ctx_.options.map_hop_s) * phase(ctx_.rng)));
+    }
     ScheduleInput();
   }
 
@@ -370,6 +384,7 @@ class GClient : public std::enable_shared_from_this<GClient> {
         }
         room_.code = r.state().room_code();
         player_id_ = r.state().your_player_id();
+        ReadRoomState(r.state());
         EnteredRoom();
         // 방 코드를 알았으니 나머지 플레이어를 연결해 입장시킨다.
         for (std::size_t i = 1; i < room_.clients.size(); ++i) room_.clients[i]->Connect();
@@ -383,6 +398,7 @@ class GClient : public std::enable_shared_from_this<GClient> {
           return;
         }
         player_id_ = r.state().your_player_id();
+        ReadRoomState(r.state());
         EnteredRoom();
         return;
       }
@@ -397,9 +413,54 @@ class GClient : public std::enable_shared_from_this<GClient> {
           if (index_ == 0) ++ctx_.nights;
         }
         return;
+      case MessageId::kRoomEvent: {
+        proto::RoomEvent e;
+        if (!e.ParseFromArray(frame.payload.data(), static_cast<int>(frame.payload.size()))) return;
+        const std::uint32_t id = e.player().player_id();
+        if (e.kind() == proto::RoomEvent::PLAYER_JOINED) {
+          map_of_[id] = e.player().map_id();
+        } else if (e.kind() == proto::RoomEvent::PLAYER_LEFT) {
+          map_of_.erase(id);
+          last_positions_.erase(id);
+        } else if (e.kind() == proto::RoomEvent::MAP_CHANGED) {
+          map_of_[id] = e.map_id();
+          last_positions_.erase(id);  // 다른 맵의 위치와 이어서 거리를 재지 않는다
+        }
+        return;
+      }
+      case MessageId::kMapEntered: {
+        proto::MapEntered m;
+        if (!m.ParseFromArray(frame.payload.data(), static_cast<int>(frame.payload.size()))) return;
+        my_map_ = m.map().map_id();
+        map_of_[player_id_] = my_map_;
+        my_x_ = m.x();
+        my_y_ = m.y();
+        last_positions_.clear();      // 맵이 바뀌었다: 이전 맵 사람의 위치는 쓸모가 없다
+        skip_distance_check_ = true;  // 다음 스냅샷의 내 위치는 새 맵의 도착 자리다
+        if (ctx_.measuring) ++ctx_.map_entered_received;
+        OnHopMapEntered();
+        return;
+      }
       default:
-        return;  // 방 알림, 잠든 사람 목록 등은 이 시험에서 쓰지 않는다
+        return;  // 잠든 사람 목록 등은 이 시험에서 쓰지 않는다
     }
+  }
+
+  void ReadRoomState(const proto::RoomState& state) {
+    my_map_ = state.map_id();
+    map_of_.clear();
+    for (const auto& player : state.players()) map_of_[player.player_id()] = player.map_id();
+    maps_.clear();
+    for (const auto& map : state.maps()) maps_[map.map_id()] = map;
+  }
+
+  // 내 맵에 있다고 알려진 사람 수.
+  std::uint32_t KnownInMyMap() const {
+    std::uint32_t count = 0;
+    for (const auto& [id, map] : map_of_) {
+      if (map == my_map_) ++count;
+    }
+    return count;
   }
 
   void EnteredRoom() {
@@ -425,7 +486,8 @@ class GClient : public std::enable_shared_from_this<GClient> {
     const std::uint64_t delta_ticks = has_previous && tick > last_tick_ ? tick - last_tick_ : 0;
     std::uint64_t violations = 0;
     if (has_previous && tick <= last_tick_) ++violations;
-    if (static_cast<std::uint32_t>(snapshot.players_size()) != ctx_.options.players_per_room) {
+    if (snapshot.map_id() != my_map_) ++violations;  // 서버는 내 맵의 스냅샷만 보낸다
+    if (static_cast<std::uint32_t>(snapshot.players_size()) != KnownInMyMap()) {
       if (measuring) ++ctx_.roster_mismatches;
     }
     const float min_edge = ctx_.play.player_radius_cm;
@@ -440,7 +502,11 @@ class GClient : public std::enable_shared_from_this<GClient> {
           player.x() > max_x + 0.01f || player.y() < min_edge - 0.01f || player.y() > max_y + 0.01f) {
         ++violations;
       }
-      if (player.player_id() == player_id_) own = &player;
+      if (player.player_id() == player_id_) {
+        own = &player;
+        my_x_ = player.x();
+        my_y_ = player.y();
+      }
       const auto previous = last_positions_.find(player.player_id());
       if (check_distance && previous != last_positions_.end() && delta_ticks > 0) {
         const float dx = player.x() - previous->second.first;
@@ -490,11 +556,112 @@ class GClient : public std::enable_shared_from_this<GClient> {
     });
   }
 
+  // ---- --map-hop: 이웃 맵에 다녀오기 ----
+  // kGoing: 이웃 맵의 출입구로 걷는다 -> kReturning: 왔던 출입구로 돌아간다 -> kLeaving: 출입구에서 맵 가운데 쪽으로
+  // 조금 걸어 나온다(무작위 걸음이 바로 다시 넘어가지 않게) -> kWander.
+  enum class Hop { kWander, kGoing, kReturning, kLeaving };
+
+  // 지금 맵에서 to_map으로 가는 출입구 가운데. 없으면 false.
+  bool ExitTowards(std::uint32_t to_map, float& x, float& y) const {
+    const auto it = maps_.find(my_map_);
+    if (it == maps_.end()) return false;
+    for (const auto& exit : it->second.exits()) {
+      if (exit.to_map_id() == to_map) {
+        x = exit.x();
+        y = exit.y();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void ScheduleNextHop(Clock::time_point now) {
+    std::uniform_real_distribution<double> jitter(0.5, 1.5);  // 모든 플레이어가 같은 순간에 넘어가지 않게 흩뜨린다
+    next_hop_ = now + std::chrono::duration_cast<Clock::duration>(
+                          std::chrono::duration<double>(static_cast<double>(ctx_.options.map_hop_s) * jitter(ctx_.rng)));
+  }
+
+  // 다녀오기 상태에 맞는 방향. 걷는 중이 아니면 false(무작위로 걷는다).
+  bool HopDirection(Clock::time_point now, float& dx, float& dy) {
+    if (ctx_.options.map_hop_s == 0) return false;
+    if (hop_ == Hop::kWander) {
+      if (now < next_hop_) return false;
+      const auto it = maps_.find(my_map_);
+      if (it == maps_.end() || it->second.exits_size() == 0) {
+        if (!hop_warned_) {
+          hop_warned_ = true;
+          ++ctx_.hop_without_exit;
+        }
+        ScheduleNextHop(now);
+        return false;
+      }
+      std::uniform_int_distribution<int> pick(0, it->second.exits_size() - 1);
+      hop_home_ = my_map_;
+      hop_target_ = it->second.exits(pick(ctx_.rng)).to_map_id();
+      hop_ = Hop::kGoing;
+      hop_started_ = now;
+    }
+    // 30초 안에 다녀오지 못하면(막혔다) 포기하고 다시 무작위로 걷는다.
+    if (now - hop_started_ > std::chrono::seconds(30)) {
+      hop_ = Hop::kWander;
+      ScheduleNextHop(now);
+      return false;
+    }
+    if (hop_ == Hop::kLeaving) {
+      const float cx = ctx_.play.map_width_cm * 0.5f;
+      const float cy = ctx_.play.map_height_cm * 0.5f;
+      const float vx = cx - my_x_;
+      const float vy = cy - my_y_;
+      const float length = std::sqrt(vx * vx + vy * vy);
+      if (length <= cx - kLeaveDistanceCm) {
+        hop_ = Hop::kWander;
+        ScheduleNextHop(now);
+        return false;
+      }
+      dx = vx / length;
+      dy = vy / length;
+      return true;
+    }
+    const std::uint32_t to_map = hop_ == Hop::kGoing ? hop_target_ : hop_home_;
+    float x = 0.0f;
+    float y = 0.0f;
+    if (!ExitTowards(to_map, x, y)) {
+      hop_ = Hop::kWander;
+      ScheduleNextHop(now);
+      return false;
+    }
+    const float vx = x - my_x_;
+    const float vy = y - my_y_;
+    const float length = std::sqrt(vx * vx + vy * vy);
+    if (length < 1.0f) {
+      dx = 0.0f;
+      dy = 0.0f;
+    } else {
+      dx = vx / length;
+      dy = vy / length;
+    }
+    return true;
+  }
+
+  void OnHopMapEntered() {
+    if (ctx_.options.map_hop_s == 0) return;
+    if (hop_ == Hop::kGoing && my_map_ == hop_target_) {
+      hop_ = Hop::kReturning;  // 넘어갔다. 왔던 출입구로 돌아간다
+    } else if (hop_ == Hop::kReturning && my_map_ == hop_home_) {
+      hop_ = Hop::kLeaving;  // 돌아왔다. 출입구에서 조금 걸어 나온다
+    } else if (hop_ != Hop::kWander) {
+      hop_ = Hop::kWander;  // 밤 정산 등으로 엉뚱한 맵에 왔다. 다시 무작위로 걷다가 다음에 다녀온다
+      ScheduleNextHop(Clock::now());
+    }
+  }
+
   void SendInput(Clock::time_point now) {
     float dx = 0.0f;
     float dy = 0.0f;
     std::uniform_real_distribution<float> unit(0.0f, 1.0f);
-    if (unit(ctx_.rng) >= 0.1f) {  // 10%는 정지, 나머지는 무작위 방향
+    if (HopDirection(now, dx, dy)) {
+      // 출입구로 걷는 중
+    } else if (unit(ctx_.rng) >= 0.1f) {  // 10%는 정지, 나머지는 무작위 방향
       const float angle = unit(ctx_.rng) * 6.2831853f;
       dx = std::cos(angle);
       dy = std::sin(angle);
@@ -552,7 +719,20 @@ class GClient : public std::enable_shared_from_this<GClient> {
   Clock::time_point last_arrival_{};
   bool has_arrival_ = false;
   std::unordered_map<std::uint32_t, std::pair<float, float>> last_positions_;
-  bool skip_distance_check_ = false;  // DayStarted를 받았다: 다음 스냅샷은 순간이동이라 거리 검사를 건너뛴다
+  bool skip_distance_check_ = false;  // DayStarted/MapEntered를 받았다: 다음 스냅샷은 순간이동이라 거리 검사를 건너뛴다
+  // 맵 여러 개
+  std::uint32_t my_map_ = 0;
+  std::unordered_map<std::uint32_t, std::uint32_t> map_of_;  // 방 안의 사람 -> 있는 맵
+  std::unordered_map<std::uint32_t, proto::MapInfo> maps_;   // 방의 맵 정보(출입구)
+  float my_x_ = 0.0f;  // 마지막으로 안 내 위치(스냅샷, MapEntered)
+  float my_y_ = 0.0f;
+  static constexpr float kLeaveDistanceCm = 600.0f;  // 돌아온 뒤 출입구 쪽 가장자리에서 이만큼 맵 안으로 걸어 나온다
+  Hop hop_ = Hop::kWander;
+  std::uint32_t hop_home_ = 0;
+  std::uint32_t hop_target_ = 0;
+  Clock::time_point next_hop_{};
+  Clock::time_point hop_started_{};
+  bool hop_warned_ = false;
 };
 
 // ============================================================ 작업 스레드
@@ -562,6 +742,7 @@ struct WorkerResult {
   std::uint64_t snapshots = 0, snapshots_missing = 0, violations = 0, roster_mismatches = 0, disconnects = 0;
   std::uint64_t bytes_received = 0;
   std::uint64_t day_started_received = 0, nights = 0;
+  std::uint64_t map_entered_received = 0, hop_without_exit = 0;
   std::vector<std::uint32_t> gap_us, input_us, lag_us;
 };
 
@@ -627,6 +808,8 @@ class Worker {
       r.bytes_received = ctx_.bytes_received;
       r.day_started_received = ctx_.day_started_received;
       r.nights = ctx_.nights;
+      r.map_entered_received = ctx_.map_entered_received;
+      r.hop_without_exit = ctx_.hop_without_exit;
       r.gap_us = std::move(ctx_.gap_us);
       r.input_us = std::move(ctx_.input_us);
       r.lag_us = std::move(ctx_.lag_us);
@@ -833,6 +1016,8 @@ class Runner {
       total.bytes_received += r.bytes_received;
       total.day_started_received += r.day_started_received;
       total.nights += r.nights;
+      total.map_entered_received += r.map_entered_received;
+      total.hop_without_exit += r.hop_without_exit;
       total.gap_us.insert(total.gap_us.end(), r.gap_us.begin(), r.gap_us.end());
       total.input_us.insert(total.input_us.end(), r.input_us.begin(), r.input_us.end());
       total.lag_us.insert(total.lag_us.end(), r.lag_us.begin(), r.lag_us.end());
@@ -901,6 +1086,10 @@ class Runner {
               << std::setprecision(1) << kbps << " KiB/s\n"
               << "정합성        : 위반 " << r.violations << ", 인원 불일치 " << r.roster_mismatches << ", 끊긴 연결 " << r.disconnects << "\n"
               << "밤 정산       : " << r.nights << "번(방마다 셈), DayStarted 수신 " << r.day_started_received << "건(연결마다 셈)\n"
+              << "맵 이동       : MapEntered 수신 " << r.map_entered_received << "건(연결마다 셈), --map-hop "
+              << (options_.map_hop_s == 0 ? std::string("끔") : std::to_string(options_.map_hop_s) + "초")
+              << (r.hop_without_exit > 0 ? ", 출입구가 없어 다녀오지 못한 연결 " + std::to_string(r.hop_without_exit) : std::string())
+              << "\n"
               << std::setprecision(2)
               << "도착 간격(ms) : p50 " << gap_p50 << "  p95 " << gap_p95 << "  p99 " << gap_p99 << "  최대 " << gap_max << "\n"
               << "입력 반영(ms) : p50 " << in_p50 << "  p95 " << in_p95 << "  p99 " << in_p99 << "  최대 " << in_max << "\n"

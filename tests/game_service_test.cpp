@@ -772,11 +772,13 @@ protocol::GatherResponse DoGather(GameService& service, const ClientPtr& client,
 }
 
 // 허용 거리를 맵 전체보다 크게, 나무 체력을 1로 해 한 번에 고갈되게 한 설정. 나무는 1~30번, 돌은 31~50번이다.
+// 맵 하나(kSingle): 모든 사람과 노드가 한 맵에 있어 응답과 방 전원 알림을 맵과 상관없이 시험한다(맵별 수신은 MapServiceTest).
 class GatherServiceTest : public GameServiceTest {
  protected:
   GatherServiceTest() : GameServiceTest(MakeConfig()) {}
   static PlayConfig MakeConfig() {
     PlayConfig config;
+    config.map_layout = MapLayout::kSingle;
     config.gather_range_cm = 100000.0f;
     config.tree_hp = 1;
     return config;
@@ -791,10 +793,11 @@ class GatherServiceTest : public GameServiceTest {
   }
 };
 
-TEST_F(GameServiceTest, RoomStateCarriesEveryNodeWithItsKindPositionAndHealth) {
+TEST_F(GatherServiceTest, RoomStateCarriesEveryNodeWithItsKindPositionAndHealth) {
+  // 맵 하나(kSingle)에서는 노드가 모두 농장 맵에 있어 입장 응답에 모두 실린다(기본 구성은 MapServiceTest).
   auto alice = NewClient(1);
   const auto state = Create(alice, "alice").state();
-  const PlayConfig config;
+  const PlayConfig config = MakeConfig();
   ASSERT_EQ(state.nodes_size(), static_cast<int>(config.tree_count + config.rock_count));
   int trees = 0;
   int rocks = 0;
@@ -872,7 +875,13 @@ TEST_F(GatherServiceTest, EachRejectionHasItsOwnCodeAndChangesNothing) {
 }
 
 TEST_F(GameServiceTest, GatheringFromTooFarAwayIsRejectedByTheServerPosition) {
-  CreateRoomWith(1, "alice");  // 기본 설정: 허용 거리 200 cm, 노드는 시작 위치에서 멀리 있다
+  // 기본 설정: 허용 거리 200 cm. 숲에서 1번 나무로부터 1,000 cm 떨어진 곳에 선다(서버가 아는 위치로 판정).
+  const std::string code = CreateRoomWith(1, "alice");
+  Room* room = service_.FindRoomForTest(code);
+  const ResourceNode* tree = room->FindNode(1);
+  ASSERT_NE(tree, nullptr);
+  const float x = tree->x > 2500.0f ? tree->x - 1000.0f : tree->x + 1000.0f;
+  ASSERT_TRUE(room->PlaceMember(1, 1, x, tree->y));
   const auto response = DoGather(service_, clients_[1], 1);
   EXPECT_EQ(response.result(), protocol::GAME_TOO_FAR);
   EXPECT_EQ(response.wood(), 0u);
@@ -1000,11 +1009,13 @@ protocol::BuildResponse DoBuild(GameService& service, const ClientPtr& client, f
 }
 
 // 쿨다운 없이 자원을 모을 수 있고(나무 1번 20개, 돌 31번 10개), 건설 허용 거리는 500 cm인 설정.
+// 맵 하나(kSingle): 농장에서 바로 자원을 모아 짓는다(기본 구성의 건설 규칙은 MapServiceTest와 play_maps_test).
 class BuildServiceTest : public GameServiceTest {
  protected:
   BuildServiceTest() : GameServiceTest(MakeConfig()) {}
   static PlayConfig MakeConfig() {
     PlayConfig config;
+    config.map_layout = MapLayout::kSingle;
     config.gather_range_cm = 100000.0f;
     config.gather_cooldown_ticks = 0;
     config.tree_hp = 1000;
@@ -1182,12 +1193,14 @@ TEST_F(BuildServiceTest, TwoBuildersOnTheSameSpotInTheSameTickExactlyOneSucceeds
   EXPECT_EQ(second.wood(), 20u) << "진 사람은 비용을 내지 않는다";
 }
 
-// 건설 허용 거리를 맵 전체로 넓혀 구역 경계를 시험하는 설정(구역은 기본값: 맵 중앙 [1300, 3700])
+// 건설 허용 거리를 맵 전체로 넓혀 구역 경계를 시험하는 설정(구역은 기본값: 맵 중앙 [1300, 3700]).
+// 건설 구역은 맵 하나(kSingle) 구성에만 있다(기본 구성에서는 맵 분리가 구역 분리를 대신한다).
 class BuildZoneServiceTest : public GameServiceTest {
  protected:
   BuildZoneServiceTest() : GameServiceTest(MakeConfig()) {}
   static PlayConfig MakeConfig() {
     PlayConfig config;
+    config.map_layout = MapLayout::kSingle;
     config.gather_range_cm = 100000.0f;
     config.gather_cooldown_ticks = 0;
     config.tree_hp = 1000;
@@ -1239,11 +1252,13 @@ TEST(GameServiceNoNodes, ARoomWithoutNodesWorks) {
 // ============================================================ 하루와 잠 (docs/content-day.md)
 
 // 하루가 200틱(bench_day_ticks)이고, 어디서든 쿨다운 없이 채집할 수 있고, 나무는 한 번에 고갈되는 설정.
+// 맵 하나(kSingle): 농장에서 바로 자원을 모으고 밤 정산의 알림 순서를 맵 이동 없이 본다(맵 이동이 섞인 순서는 MapServiceTest).
 class DayServiceTest : public GameServiceTest {
  protected:
   DayServiceTest() : GameServiceTest(MakeConfig()) {}
   static PlayConfig MakeConfig() {
     PlayConfig config;
+    config.map_layout = MapLayout::kSingle;
     config.bench_day_ticks = 200;
     config.gather_range_cm = 100000.0f;
     config.gather_cooldown_ticks = 0;
@@ -1572,6 +1587,411 @@ TEST_F(DayServiceTest, TheStatsLineShowsTheNights) {
   const std::string summary = service_.stats().Summary();
   EXPECT_NE(summary.find("하루{정산=1 강제=1 "), std::string::npos) << summary;
   EXPECT_NE(summary.find("틱시간{이동="), std::string::npos) << "기존 묶음 모양은 그대로";
+}
+
+// ============================================================ 맵 여러 개 (docs/content-maps.md)
+
+// 기본 구성(농장 0, 숲 1, 채석장 2). 하루 200틱, 어디서든 쿨다운 없이 채집, 나무는 한 번에 고갈.
+class MapServiceTest : public GameServiceTest {
+ protected:
+  static constexpr std::uint32_t kForest = 1;
+  static constexpr std::uint32_t kQuarry = 2;
+
+  MapServiceTest() : GameServiceTest(MakeConfig()) {}
+  static PlayConfig MakeConfig() {
+    PlayConfig config;
+    config.bench_day_ticks = 200;
+    config.gather_range_cm = 100000.0f;
+    config.gather_cooldown_ticks = 0;
+    config.tree_hp = 1;
+    return config;
+  }
+
+  // alice(1)가 방을 만들고 bob(2), carol(3)...이 count명까지 들어온다.
+  std::string Players(int count) {
+    const std::string code = CreateRoomWith(1, "alice");
+    const char* names[] = {"alice", "bob", "carol", "dave"};
+    for (int i = 1; i < count; ++i) {
+      auto client = NewClient(static_cast<std::uint64_t>(i + 1));
+      EXPECT_EQ(Join(client, code, names[i]).result(), protocol::GAME_OK);
+    }
+    return code;
+  }
+
+  Room& RoomOf(std::uint64_t client_id) { return *service_.FindRoomForTest(service_.RoomCodeOf(client_id)); }
+
+  // 사람을 다른 맵의 (x, y)에 세우고 한 틱 돌려 그 알림을 흘려보낸다(준비용).
+  void PutIn(std::uint64_t client_id, std::uint32_t map_id, float x = 2500.0f, float y = 2500.0f) {
+    ASSERT_TRUE(RoomOf(client_id).PlaceMember(client_id, map_id, x, y));
+    service_.Tick();
+  }
+
+  // 농장 서쪽 출입구 위(넘어가는 거리 안)에 세운다. 맵이 바뀌지 않으므로 알림이 없고, 다음 틱에 숲으로 넘어간다.
+  void StandOnTheWestExit(std::uint64_t client_id) {
+    const PlayConfig& config = service_.config();
+    ASSERT_TRUE(RoomOf(client_id).PlaceMember(client_id, kFarmMapId, config.player_radius_cm, config.map_height_cm * 0.5f));
+  }
+
+  static std::size_t Mark(const ClientPtr& client) { return client->received.size(); }
+  static std::vector<MessageId> IdsSince(const ClientPtr& client, std::size_t mark) {
+    std::vector<MessageId> ids;
+    for (std::size_t i = mark; i < client->received.size(); ++i) ids.push_back(client->received[i].first);
+    return ids;
+  }
+  template <typename T>
+  static std::vector<T> AllOf(const ClientPtr& client, MessageId id, std::size_t mark = 0) {
+    std::vector<T> out;
+    for (std::size_t i = mark; i < client->received.size(); ++i) {
+      if (client->received[i].first != id) continue;
+      T message;
+      EXPECT_TRUE(message.ParseFromString(client->received[i].second));
+      out.push_back(message);
+    }
+    return out;
+  }
+};
+
+TEST_F(MapServiceTest, TheRoomStateCarriesTheFarmMapEveryMapsInfoAndEveryonesMap) {
+  auto alice = NewClient(1);
+  const auto state = Create(alice, "alice").state();
+  const PlayConfig& config = service_.config();
+  EXPECT_EQ(state.map_id(), kFarmMapId);
+  EXPECT_EQ(state.nodes_size(), 0) << "농장 맵에는 노드가 없다";
+  EXPECT_EQ(state.landmarks_size(), 1) << "시작 집";
+  ASSERT_EQ(state.maps_size(), 3);
+  EXPECT_EQ(state.maps(0).kind(), protocol::MAP_FARM);
+  EXPECT_EQ(state.maps(1).kind(), protocol::MAP_FOREST);
+  EXPECT_EQ(state.maps(2).kind(), protocol::MAP_QUARRY);
+  for (int i = 0; i < state.maps_size(); ++i) {
+    EXPECT_EQ(state.maps(i).map_id(), static_cast<std::uint32_t>(i));
+    EXPECT_EQ(state.maps(i).width(), config.map_width_cm);
+    EXPECT_EQ(state.maps(i).height(), config.map_height_cm);
+  }
+  ASSERT_EQ(state.maps(0).exits_size(), 2);
+  EXPECT_EQ(state.maps(0).exits(0).to_map_id(), kForest);
+  EXPECT_EQ(state.maps(0).exits(0).x(), 0.0f);
+  EXPECT_EQ(state.maps(0).exits(0).y(), config.map_height_cm * 0.5f);
+  EXPECT_EQ(state.maps(0).exits(0).width(), config.exit_width_cm);
+  EXPECT_EQ(state.maps(0).exits(1).to_map_id(), kQuarry);
+  EXPECT_EQ(state.maps(0).exits(1).x(), config.map_width_cm);
+  ASSERT_EQ(state.maps(1).exits_size(), 1);
+  EXPECT_EQ(state.maps(1).exits(0).to_map_id(), kFarmMapId);
+  EXPECT_EQ(state.maps(1).exits(0).x(), config.map_width_cm);
+  ASSERT_EQ(state.maps(2).exits_size(), 1);
+  EXPECT_EQ(state.maps(2).exits(0).x(), 0.0f);
+
+  // 늦게 들어온 사람: 농장 맵 상태와 다른 사람이 있는 맵을 안다. 스냅샷에는 같은 맵 사람만 있다.
+  PutIn(1, kForest);
+  auto bob = NewClient(2);
+  const auto joined = Join(bob, state.room_code(), "bob").state();
+  EXPECT_EQ(joined.map_id(), kFarmMapId);
+  EXPECT_EQ(joined.nodes_size(), 0);
+  EXPECT_EQ(joined.maps_size(), 3);
+  ASSERT_EQ(joined.players_size(), 2);
+  EXPECT_EQ(joined.players(0).map_id(), kForest);
+  EXPECT_EQ(joined.players(1).map_id(), kFarmMapId);
+  EXPECT_EQ(alice->Last<protocol::RoomEvent>(MessageId::kRoomEvent).player().map_id(), kFarmMapId)
+      << "입장 알림의 새 사람은 농장 맵에 있다";
+  service_.Tick();
+  const auto snapshot = bob->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot);
+  EXPECT_EQ(snapshot.map_id(), kFarmMapId);
+  ASSERT_EQ(snapshot.players_size(), 1);
+  EXPECT_EQ(snapshot.players(0).player_id(), 2u);
+}
+
+TEST_F(MapServiceTest, CrossingTellsTheRoomAndSendsMapEnteredBeforeTheNewMapsSnapshot) {
+  Players(2);
+  auto alice = clients_[1];
+  auto bob = clients_[2];
+  service_.Tick();
+  StandOnTheWestExit(1);
+  const std::size_t alice_mark = Mark(alice);
+  const std::size_t bob_mark = Mark(bob);
+  service_.Tick();
+
+  const std::vector<MessageId> mover = {MessageId::kRoomEvent, MessageId::kMapEntered, MessageId::kWorldSnapshot};
+  const std::vector<MessageId> other = {MessageId::kRoomEvent, MessageId::kWorldSnapshot};
+  EXPECT_EQ(IdsSince(alice, alice_mark), mover) << "MAP_CHANGED(방 전원) -> MapEntered(본인) -> 새 맵 스냅샷";
+  EXPECT_EQ(IdsSince(bob, bob_mark), other) << "다른 사람은 MAP_CHANGED만 받는다";
+
+  for (const auto& client : {alice, bob}) {
+    const auto event = client->Last<protocol::RoomEvent>(MessageId::kRoomEvent);
+    EXPECT_EQ(event.kind(), protocol::RoomEvent::MAP_CHANGED);
+    EXPECT_EQ(event.player().player_id(), 1u);
+    EXPECT_EQ(event.player().nickname(), "alice");
+    EXPECT_EQ(event.player().map_id(), kForest);
+    EXPECT_EQ(event.map_id(), kForest);
+    EXPECT_EQ(event.host_player_id(), 1u);
+  }
+  const PlayConfig& config = service_.config();
+  const auto entered = alice->Last<protocol::MapEntered>(MessageId::kMapEntered);
+  const auto snapshot = alice->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot);
+  EXPECT_EQ(entered.tick(), snapshot.tick());
+  EXPECT_EQ(entered.map().map_id(), kForest);
+  EXPECT_EQ(entered.map().nodes_size(), static_cast<int>(config.tree_count));
+  for (const auto& node : entered.map().nodes()) {
+    EXPECT_EQ(node.kind(), protocol::RESOURCE_TREE);
+    EXPECT_EQ(node.hp(), node.max_hp());
+  }
+  EXPECT_EQ(entered.map().structures_size(), 0);
+  EXPECT_EQ(entered.map().landmarks_size(), 0) << "숲에는 시작 집이 없다";
+  EXPECT_FLOAT_EQ(entered.x(), config.map_width_cm - config.exit_arrival_distance_cm);
+  EXPECT_FLOAT_EQ(entered.y(), config.map_height_cm * 0.5f);
+  EXPECT_EQ(snapshot.map_id(), kForest);
+  ASSERT_EQ(snapshot.players_size(), 1);
+  EXPECT_EQ(snapshot.players(0).player_id(), 1u);
+  EXPECT_FLOAT_EQ(snapshot.players(0).x(), entered.x());
+  const auto bob_snapshot = bob->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot);
+  EXPECT_EQ(bob_snapshot.map_id(), kFarmMapId);
+  ASSERT_EQ(bob_snapshot.players_size(), 1) << "농장 스냅샷에는 농장에 있는 사람만";
+  EXPECT_EQ(bob_snapshot.players(0).player_id(), 2u);
+
+  EXPECT_EQ(service_.stats().map_changes.load(), 1u);
+  EXPECT_NE(service_.stats().Summary().find(" 맵{이동=1}"), std::string::npos) << service_.stats().Summary();
+  EXPECT_NE(service_.stats().Summary().find("하루{정산=0 "), std::string::npos) << "기존 묶음 모양은 그대로";
+
+  // 다음 틱에는 맵 알림이 없다.
+  const std::size_t again = Mark(alice);
+  service_.Tick();
+  EXPECT_EQ(IdsSince(alice, again), std::vector<MessageId>{MessageId::kWorldSnapshot});
+}
+
+TEST_F(MapServiceTest, SnapshotsNodeChangesAndBuildingsReachOnlyTheSameMap) {
+  Players(3);
+  auto alice = clients_[1];
+  auto bob = clients_[2];
+  auto carol = clients_[3];
+  PutIn(1, kForest, 1000.0f, 1000.0f);
+  PutIn(3, kForest, 4000.0f, 4000.0f);
+  ASSERT_TRUE(RoomOf(2).GrantResources(2, service_.config().house_cost_wood, service_.config().house_cost_stone));
+  // 다른 방은 영향이 없다.
+  auto dave = NewClient(9);
+  Create(dave, "dave");
+  service_.Tick();
+
+  ASSERT_EQ(DoGather(service_, alice, 2).result(), protocol::GAME_OK);
+  ASSERT_EQ(DoBuild(service_, bob, 2600.0f, 2000.0f).result(), protocol::GAME_OK);
+  const std::size_t marks[] = {Mark(alice), Mark(bob), Mark(carol), Mark(dave)};  // 응답 뒤의 틱 알림만 본다
+  service_.Tick();
+
+  for (const auto& client : {alice, carol}) {
+    const std::size_t mark = client == alice ? marks[0] : marks[2];
+    EXPECT_EQ(IdsSince(client, mark), (std::vector<MessageId>{MessageId::kWorldSnapshot, MessageId::kResourceUpdate}));
+    const auto update = client->Last<protocol::ResourceUpdate>(MessageId::kResourceUpdate);
+    EXPECT_EQ(update.map_id(), kForest);
+    ASSERT_EQ(update.nodes_size(), 1);
+    EXPECT_EQ(update.nodes(0).node_id(), 2u);
+    const auto snapshot = client->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot);
+    EXPECT_EQ(snapshot.map_id(), kForest);
+    ASSERT_EQ(snapshot.players_size(), 2);
+    EXPECT_EQ(snapshot.players(0).player_id(), 1u);
+    EXPECT_EQ(snapshot.players(1).player_id(), 3u);
+  }
+  EXPECT_EQ(IdsSince(bob, marks[1]), (std::vector<MessageId>{MessageId::kWorldSnapshot, MessageId::kStructureUpdate}));
+  EXPECT_EQ(bob->Last<protocol::StructureUpdate>(MessageId::kStructureUpdate).map_id(), kFarmMapId);
+  EXPECT_EQ(bob->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot).players_size(), 1);
+  EXPECT_EQ(IdsSince(dave, marks[3]), std::vector<MessageId>{MessageId::kWorldSnapshot}) << "다른 방";
+  EXPECT_EQ(service_.stats().resource_updates_sent.load(), 2u);
+  EXPECT_EQ(service_.stats().structure_updates_sent.load(), 1u);
+}
+
+TEST_F(MapServiceTest, ComingBackToTheForestShowsTreesCutWhileAway) {
+  Players(2);
+  auto alice = clients_[1];
+  PutIn(1, kForest);
+  PutIn(2, kForest);
+  ASSERT_EQ(DoGather(service_, alice, 1).result(), protocol::GAME_OK);
+  PutIn(1, kFarmMapId);  // 농장으로 간다
+  ASSERT_EQ(DoGather(service_, clients_[2], 5).result(), protocol::GAME_OK);  // 그 사이 bob이 숲에서 5번을 벤다
+  const std::size_t mark = Mark(alice);
+  service_.Tick();
+  EXPECT_EQ(alice->CountOf(MessageId::kResourceUpdate), 0u) << "숲에 없는 사람은 숲의 변화를 받지 않는다";
+
+  ASSERT_TRUE(RoomOf(1).PlaceMember(1, kForest, 2500.0f, 2500.0f));
+  service_.Tick();
+  const auto entered = AllOf<protocol::MapEntered>(alice, MessageId::kMapEntered, mark);
+  ASSERT_EQ(entered.size(), 1u);
+  for (const auto& node : entered[0].map().nodes()) {
+    const bool cut = node.node_id() == 1 || node.node_id() == 5;
+    EXPECT_EQ(node.hp(), cut ? 0u : node.max_hp()) << node.node_id();
+  }
+}
+
+TEST_F(MapServiceTest, TheNightSendsDayStartedThenMapChangedThenMapEnteredThenTheFarmSnapshot) {
+  Players(2);
+  auto alice = clients_[1];
+  auto bob = clients_[2];
+  PutIn(1, kForest);
+  ASSERT_EQ(DoGather(service_, alice, 3).result(), protocol::GAME_OK);  // 숲의 나무 하나를 고갈시킨다
+  while (RoomOf(1).tick() < 199) service_.Tick();
+  const std::size_t alice_mark = Mark(alice);
+  const std::size_t bob_mark = Mark(bob);
+  service_.Tick();  // 200틱: 강제 정산
+
+  EXPECT_EQ(IdsSince(alice, alice_mark), (std::vector<MessageId>{MessageId::kDayStarted, MessageId::kRoomEvent,
+                                                                  MessageId::kMapEntered, MessageId::kWorldSnapshot}));
+  EXPECT_EQ(IdsSince(bob, bob_mark),
+            (std::vector<MessageId>{MessageId::kDayStarted, MessageId::kRoomEvent, MessageId::kWorldSnapshot}));
+  const auto entered = alice->Last<protocol::MapEntered>(MessageId::kMapEntered);
+  EXPECT_EQ(entered.map().map_id(), kFarmMapId);
+  EXPECT_EQ(entered.map().landmarks_size(), 1);
+  const auto snapshot = alice->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot);
+  EXPECT_EQ(snapshot.map_id(), kFarmMapId);
+  ASSERT_EQ(snapshot.players_size(), 2);
+  EXPECT_EQ(snapshot.players(0).x(), entered.x()) << "자기 칸의 아침 위치";
+  EXPECT_EQ(snapshot.players(0).y(), entered.y());
+  EXPECT_EQ(service_.stats().map_changes.load(), 0u) << "밤 정산의 농장 이동은 출입구 이동으로 세지 않는다";
+  EXPECT_EQ(RoomOf(1).FindNode(3)->hp, service_.config().tree_hp) << "숲의 고갈된 나무도 되살아난다";
+}
+
+TEST_F(MapServiceTest, ComingBackToTheFarmShowsAHouseBuiltWhileAway) {
+  // 완료 기준 6: MapEntered는 들어간 맵의 구조물을 담는다. 숲에 있는 동안 농장에 지어진 집(알림은 농장 사람만 받았다)을
+  // 농장으로 돌아올 때의 MapEntered로 안다.
+  Players(2);
+  auto alice = clients_[1];
+  auto bob = clients_[2];
+  PutIn(1, kForest);
+  ASSERT_TRUE(RoomOf(2).GrantResources(2, service_.config().house_cost_wood, service_.config().house_cost_stone));
+  const auto built = DoBuild(service_, bob, 2600.0f, 2000.0f);
+  ASSERT_EQ(built.result(), protocol::GAME_OK);
+  service_.Tick();
+  EXPECT_EQ(alice->CountOf(MessageId::kStructureUpdate), 0u) << "숲에 있는 사람은 농장의 건설 알림을 받지 않는다";
+
+  ASSERT_TRUE(RoomOf(1).PlaceMember(1, kFarmMapId, 2500.0f, 2500.0f));
+  service_.Tick();
+  const auto entered = alice->Last<protocol::MapEntered>(MessageId::kMapEntered);
+  EXPECT_EQ(entered.map().map_id(), kFarmMapId);
+  ASSERT_EQ(entered.map().structures_size(), 1);
+  EXPECT_EQ(entered.map().structures(0).structure_id(), built.structure_id());
+  EXPECT_EQ(entered.map().structures(0).x(), 2600.0f);
+  EXPECT_EQ(entered.map().structures(0).y(), 2000.0f);
+  EXPECT_EQ(entered.map().landmarks_size(), 1);
+}
+
+TEST_F(MapServiceTest, ChangesOfAnEmptyMapAreNotReplayedWhenSomeoneEntersLater) {
+  // 밤 정산이 사람이 없는 숲의 나무를 되살린다. 그 변화는 그 틱에 비워지고(받을 사람이 없다), 나중에 숲에 들어간 사람은
+  // MapEntered로만 안다. 쌓아 두었다가 들어갈 때 ResourceUpdate로 다시 보내지 않는다(docs/content-maps.md 5.6).
+  Players(1);
+  auto alice = clients_[1];
+  PutIn(1, kForest);
+  ASSERT_EQ(DoGather(service_, alice, 3).result(), protocol::GAME_OK);
+  while (RoomOf(1).tick() < 200) service_.Tick();  // 200틱: 강제 정산. alice는 농장으로, 숲의 3번 나무는 되살아난다
+  ASSERT_EQ(RoomOf(1).FindByClient(1)->map_id, kFarmMapId);
+  ASSERT_EQ(RoomOf(1).FindNode(3)->hp, service_.config().tree_hp);
+  service_.Tick();
+  ASSERT_TRUE(RoomOf(1).PlaceMember(1, kForest, 2500.0f, 2500.0f));
+  const std::size_t mark = Mark(alice);
+  service_.Tick();
+  EXPECT_EQ(IdsSince(alice, mark),
+            (std::vector<MessageId>{MessageId::kRoomEvent, MessageId::kMapEntered, MessageId::kWorldSnapshot}));
+  const auto entered = alice->Last<protocol::MapEntered>(MessageId::kMapEntered);
+  for (const auto& node : entered.map().nodes()) {
+    if (node.node_id() == 3) EXPECT_EQ(node.hp(), node.max_hp()) << "되살아난 나무는 MapEntered에 담긴다";
+  }
+}
+
+TEST_F(MapServiceTest, ACrossingInTheTickOfTheNightEndsOnTheFarmWithOneMapEntered) {
+  Players(1);
+  auto alice = clients_[1];
+  while (RoomOf(1).tick() < 199) service_.Tick();
+  StandOnTheWestExit(1);
+  const std::size_t mark = Mark(alice);
+  service_.Tick();  // 넘어가고 같은 틱에 강제 정산
+  EXPECT_EQ(IdsSince(alice, mark), (std::vector<MessageId>{MessageId::kDayStarted, MessageId::kRoomEvent, MessageId::kRoomEvent,
+                                                            MessageId::kMapEntered, MessageId::kWorldSnapshot}));
+  const auto events = AllOf<protocol::RoomEvent>(alice, MessageId::kRoomEvent, mark);
+  ASSERT_EQ(events.size(), 2u);
+  EXPECT_EQ(events[0].map_id(), kForest);
+  EXPECT_EQ(events[1].map_id(), kFarmMapId);
+  EXPECT_EQ(alice->Last<protocol::MapEntered>(MessageId::kMapEntered).map().map_id(), kFarmMapId);
+  EXPECT_EQ(service_.stats().map_changes.load(), 1u);
+}
+
+TEST_F(MapServiceTest, ActionsFollowTheRulesOfTheMapThePlayerIsIn) {
+  Players(1);
+  auto alice = clients_[1];
+  const PlayConfig& config = service_.config();
+  EXPECT_EQ(DoGather(service_, alice, 1).result(), protocol::GAME_NODE_NOT_FOUND) << "농장에서 숲의 나무";
+  PutIn(1, kForest);
+  EXPECT_EQ(DoGather(service_, alice, config.tree_count + 1).result(), protocol::GAME_NODE_NOT_FOUND) << "숲에서 채석장의 돌";
+  ASSERT_TRUE(RoomOf(1).GrantResources(1, config.house_cost_wood, config.house_cost_stone));
+  const auto built = DoBuild(service_, alice, 2500.0f, 2200.0f);
+  EXPECT_EQ(built.result(), protocol::GAME_BUILD_OUT_OF_ZONE);
+  EXPECT_EQ(built.wood(), config.house_cost_wood);
+  EXPECT_EQ(Sleep(alice, true).result(), protocol::GAME_SLEEP_TOO_FAR);
+  service_.Tick();
+  EXPECT_EQ(alice->CountOf(MessageId::kStructureUpdate), 0u);
+}
+
+TEST_F(MapServiceTest, RequestsRightAfterACrossingAreJudgedOnTheNewMap) {
+  Players(1);
+  auto alice = clients_[1];
+  StandOnTheWestExit(1);
+  service_.Tick();
+  ASSERT_EQ(RoomOf(1).FindByClient(1)->map_id, kForest);
+  EXPECT_EQ(DoGather(service_, alice, 1).result(), protocol::GAME_OK);
+  EXPECT_EQ(DoBuild(service_, alice, 4600.0f, 2300.0f).result(), protocol::GAME_BUILD_OUT_OF_ZONE);
+}
+
+TEST_F(MapServiceTest, SeveralPeopleCrossingInOneTickAreAllAnnouncedInPlayerOrder) {
+  Players(3);
+  service_.Tick();
+  StandOnTheWestExit(3);
+  StandOnTheWestExit(1);
+  const PlayConfig& config = service_.config();
+  ASSERT_TRUE(RoomOf(2).PlaceMember(2, kFarmMapId, config.map_width_cm - config.player_radius_cm, 2500.0f));
+  const std::size_t mark = Mark(clients_[2]);
+  service_.Tick();
+  const auto events = AllOf<protocol::RoomEvent>(clients_[2], MessageId::kRoomEvent, mark);
+  ASSERT_EQ(events.size(), 3u);
+  EXPECT_EQ(events[0].player().player_id(), 1u);
+  EXPECT_EQ(events[1].player().player_id(), 2u);
+  EXPECT_EQ(events[1].map_id(), kQuarry);
+  EXPECT_EQ(events[2].player().player_id(), 3u);
+  EXPECT_EQ(clients_[1]->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot).players_size(), 2) << "숲: alice, carol";
+  EXPECT_EQ(clients_[2]->Last<protocol::WorldSnapshot>(MessageId::kWorldSnapshot).players_size(), 1) << "채석장: bob";
+  EXPECT_EQ(service_.stats().map_changes.load(), 3u);
+}
+
+TEST_F(MapServiceTest, ADisconnectWhileMapNoticesAreBeingDeliveredIsSafe) {
+  Players(3);
+  service_.Tick();
+  StandOnTheWestExit(1);
+  StandOnTheWestExit(2);
+  clients_[1]->on_deliver = [this](MessageId id) {
+    if (id == MessageId::kMapEntered) service_.OnDisconnect(3);  // MapEntered를 받는 중 다른 사람이 끊긴다
+  };
+  clients_[2]->on_deliver = [this](MessageId id) {
+    if (id == MessageId::kRoomEvent) service_.HandleLeaveRoom(clients_[2]);  // 넘어가는 틱에 자기가 나간다
+  };
+  service_.Tick();
+  EXPECT_EQ(service_.RoomCodeOf(2), "");
+  EXPECT_EQ(service_.RoomCodeOf(3), "");
+  EXPECT_EQ(clients_[1]->CountOf(MessageId::kMapEntered), 1u);
+  clients_[1]->on_deliver = nullptr;
+  service_.Tick();
+  EXPECT_EQ(service_.stats().current_players.load(), 1u);
+  EXPECT_EQ(RoomOf(1).world(kForest).players().size(), 1u);
+  EXPECT_TRUE(RoomOf(1).world(kFarmMapId).players().empty());
+}
+
+TEST_F(MapServiceTest, LeavingOrDisconnectingFromAnotherMapIsSafe) {
+  const std::string code = Players(3);
+  PutIn(2, kForest);
+  PutIn(3, kQuarry);
+  StandOnTheWestExit(1);
+  // 넘어가기 직전(요청이 틱 사이에 온다)에 나가거나 끊긴다.
+  service_.OnDisconnect(3);
+  Leave(clients_[2]);
+  service_.Tick();
+  Room* room = service_.FindRoomForTest(code);
+  ASSERT_NE(room, nullptr);
+  EXPECT_EQ(room->members().size(), 1u);
+  EXPECT_TRUE(room->world(kQuarry).players().empty());
+  EXPECT_EQ(room->world(kForest).players().size(), 1u) << "alice만 숲에 왔다";
+  Leave(clients_[1]);
+  EXPECT_EQ(service_.room_count(), 0u);
+  service_.Tick();
 }
 
 }  // namespace

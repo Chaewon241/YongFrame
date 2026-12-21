@@ -375,14 +375,16 @@ INSTANTIATE_TEST_SUITE_P(Ids, GameServerOnlyIdTest,
                                            MessageId::kWorldSnapshot, MessageId::kGatherResponse,
                                            MessageId::kResourceUpdate, MessageId::kBuildResponse,
                                            MessageId::kStructureUpdate, MessageId::kSleepResponse,
-                                           MessageId::kSleepUpdate, MessageId::kDayStarted));
+                                           MessageId::kSleepUpdate, MessageId::kDayStarted, MessageId::kMapEntered));
 
 // ============================================================ 집 짓기와 이동 충돌 (docs/content-roadmap.md)
 
 // 자원을 빨리 모을 수 있는(쿨다운 없음, 체력 넉넉) 서버. bench_day_ticks를 주면 하루가 그만큼 짧아 밤 정산(완공)이 빨리 온다.
 // 0이면 기본 하루(10분)라 시험 중에는 밤이 오지 않는다(아침 위치로 옮겨지지 않는다).
+// 맵 하나(kSingle): 농장에서 바로 자원을 모으고 건설 구역을 쓴다(기본 구성의 맵 이동은 아래 "맵 여러 개" 시험).
 server::ServerConfig BuildServerConfig(std::uint32_t bench_day_ticks = 0) {
   server::ServerConfig config = DefaultServerConfig();
+  config.play.map_layout = play::MapLayout::kSingle;
   config.play.gather_range_cm = 100000.0f;
   config.play.gather_cooldown_ticks = 0;
   config.play.tree_hp = 1000;
@@ -509,8 +511,10 @@ TEST(GameIntegration, TheTickKeepsRunningWhileAPlayerPushesAgainstAWallAndAnothe
 
 // 허용 거리를 맵 전체보다 크게 해서 시작 위치에서 어느 노드든 칠 수 있게 한 서버.
 // bench_day_ticks를 주면 하루가 그만큼 짧아 밤 정산(재생)이 빨리 온다.
+// 맵 하나(kSingle): 노드가 사람과 같은 맵에 있어 방 전원 알림을 맵과 상관없이 본다.
 server::ServerConfig GatherServerConfig(std::uint32_t tree_hp = 5, std::uint32_t bench_day_ticks = 0) {
   server::ServerConfig config = DefaultServerConfig();
+  config.play.map_layout = play::MapLayout::kSingle;
   config.play.gather_range_cm = 100000.0f;
   config.play.tree_hp = tree_hp;
   config.play.bench_day_ticks = bench_day_ticks;
@@ -557,7 +561,9 @@ TEST(GameIntegration, GatheringOverTcpUpdatesEveryoneInTheRoomAndLateJoiners) {
 }
 
 TEST(GameIntegration, GatheringFromTheStartPositionIsTooFarWithDefaultRange) {
-  TestServer server;  // 기본 허용 거리 200 cm
+  server::ServerConfig config = DefaultServerConfig();  // 기본 허용 거리 200 cm
+  config.play.map_layout = play::MapLayout::kSingle;    // 노드가 시작 위치와 같은 맵에 있다(기본 구성은 다른 맵이라 "없는 노드")
+  TestServer server(config);
   auto alice = CreateRoomPlayer(server, "alice", nullptr);
   EXPECT_EQ(Gather(*alice.client, 1).result(), protocol::GAME_TOO_FAR);
   EXPECT_EQ(Gather(*alice.client, 9999).result(), protocol::GAME_NODE_NOT_FOUND);
@@ -601,6 +607,102 @@ TEST(GameIntegration, GatheringFlowsSurviveAnAbruptDisconnectOfAnotherPlayer) {
   EXPECT_TRUE(WaitResourceUpdate(*alice.client, update, [](const protocol::ResourceUpdate& u) {
     return u.nodes_size() >= 1;
   }));
+  EXPECT_TRUE(ServerStillWorks(server));
+}
+
+// ============================================================ 맵 여러 개 (docs/content-maps.md)
+
+// 기본 구성(농장/숲/채석장)에 걸음이 빠른 서버(틱당 90 cm): 시작 칸에서 서쪽 출입구까지 1.3초쯤.
+server::ServerConfig MapServerConfig() {
+  server::ServerConfig config = DefaultServerConfig();
+  config.play.move_speed_cm_per_s = 1800.0f;
+  config.play.gather_range_cm = 100000.0f;
+  return config;
+}
+
+// MapEntered가 올 때까지 받으며, 그 전에 온 스냅샷들의 맵 번호를 적는다.
+bool WaitMapEntered(BlockingClient& c, protocol::MapEntered& out, std::vector<std::uint32_t>* snapshot_maps,
+                    Millis timeout = Millis(5000)) {
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  while (std::chrono::steady_clock::now() < deadline) {
+    protocol::Frame frame;
+    const Status status = c.ReceiveFrame(frame, Millis(500));
+    if (status == Status::kTimeout) continue;
+    if (status != Status::kFrame) return false;
+    if (frame.message_id == protocol::ToUint16(MessageId::kWorldSnapshot) && snapshot_maps != nullptr) {
+      protocol::WorldSnapshot snapshot;
+      if (!snapshot.ParseFromArray(frame.payload.data(), static_cast<int>(frame.payload.size()))) return false;
+      snapshot_maps->push_back(snapshot.map_id());
+    }
+    if (frame.message_id != protocol::ToUint16(MessageId::kMapEntered)) continue;
+    return out.ParseFromArray(frame.payload.data(), static_cast<int>(frame.payload.size()));
+  }
+  return false;
+}
+
+TEST(GameIntegration, WalkingThroughTheWestExitEntersTheForestAndWalkingBackReturnsToTheFarm) {
+  const server::ServerConfig config = MapServerConfig();
+  TestServer server(config);
+  std::string code;
+  auto alice = CreateRoomPlayer(server, "alice", &code);
+  auto bob = JoinRoomPlayer(server, code, "bob");
+  protocol::RoomEvent joined;
+  ASSERT_TRUE(WaitEvent(*alice.client, protocol::RoomEvent::PLAYER_JOINED, joined));
+
+  ASSERT_TRUE(SendMove(*alice.client, 1, -1.0f, 0.0f));
+  protocol::MapEntered entered;
+  std::vector<std::uint32_t> before;
+  ASSERT_TRUE(WaitMapEntered(*alice.client, entered, &before)) << "서쪽으로 걸어가면 숲에 들어간다";
+  ASSERT_TRUE(SendMove(*alice.client, 2, 0.0f, 0.0f));  // 숲에 들어서면 멈춘다(왔던 직선으로 돌아가게)
+  EXPECT_TRUE(std::all_of(before.begin(), before.end(), [](std::uint32_t map) { return map == 0; }))
+      << "MapEntered 전에는 숲의 스냅샷을 받지 않는다";
+  EXPECT_EQ(entered.map().map_id(), 1u);
+  EXPECT_EQ(entered.map().nodes_size(), static_cast<int>(config.play.tree_count));
+  EXPECT_EQ(entered.map().landmarks_size(), 0);
+  EXPECT_FLOAT_EQ(entered.x(), config.play.map_width_cm - config.play.exit_arrival_distance_cm);
+  protocol::WorldSnapshot snapshot;
+  ASSERT_TRUE(WaitSnapshot(*alice.client, snapshot, [](const protocol::WorldSnapshot&) { return true; }));
+  EXPECT_EQ(snapshot.map_id(), 1u) << "MapEntered 다음 스냅샷은 숲";
+  ASSERT_EQ(snapshot.players_size(), 1);
+  EXPECT_EQ(snapshot.players(0).player_id(), alice.id);
+
+  // bob은 MAP_CHANGED로 alice가 숲에 간 것을 알고, 농장 스냅샷에는 bob만 있다.
+  protocol::RoomEvent moved;
+  ASSERT_TRUE(WaitEvent(*bob.client, protocol::RoomEvent::MAP_CHANGED, moved));
+  EXPECT_EQ(moved.player().player_id(), alice.id);
+  EXPECT_EQ(moved.map_id(), 1u);
+  ASSERT_TRUE(WaitSnapshot(*bob.client, snapshot, [](const protocol::WorldSnapshot&) { return true; }));
+  EXPECT_EQ(snapshot.map_id(), 0u);
+  EXPECT_EQ(FindPlayer(snapshot, alice.id), nullptr) << "다른 맵 사람의 위치는 받지 않는다";
+
+  // 숲의 나무를 치고(채석장의 돌은 없는 노드), 동쪽으로 돌아가면 농장의 서쪽 출입구 안쪽에 선다.
+  EXPECT_EQ(Gather(*alice.client, 1).result(), protocol::GAME_OK);
+  EXPECT_EQ(Gather(*alice.client, config.play.tree_count + 1).result(), protocol::GAME_NODE_NOT_FOUND);
+  ASSERT_TRUE(SendMove(*alice.client, 3, 1.0f, 0.0f));
+  ASSERT_TRUE(WaitMapEntered(*alice.client, entered, nullptr, Millis(8000))) << "동쪽으로 걸어가면 농장으로 돌아온다";
+  EXPECT_EQ(entered.map().map_id(), 0u);
+  EXPECT_EQ(entered.map().landmarks_size(), 1);
+  EXPECT_FLOAT_EQ(entered.x(), config.play.exit_arrival_distance_cm);
+  EXPECT_TRUE(WaitUntil([&] { return server.game_stats().map_changes.load() == 2; }));
+  EXPECT_TRUE(PingWorksInGame(*alice.client));
+}
+
+TEST(GameIntegration, ADisconnectRightWhenCrossingDoesNotBreakTheRoom) {
+  TestServer server(MapServerConfig());
+  std::string code;
+  auto alice = CreateRoomPlayer(server, "alice", &code);
+  {
+    auto bob = JoinRoomPlayer(server, code, "bob");
+    ASSERT_TRUE(SendMove(*bob.client, 1, -1.0f, 0.0f));
+    ASSERT_TRUE(SendMove(*alice.client, 1, -1.0f, 0.0f));
+    protocol::MapEntered entered;
+    ASSERT_TRUE(WaitMapEntered(*bob.client, entered, nullptr));
+  }  // bob이 넘어가자마자 연결이 끊긴다
+  protocol::MapEntered entered;
+  ASSERT_TRUE(WaitMapEntered(*alice.client, entered, nullptr));
+  EXPECT_EQ(entered.map().map_id(), 1u);
+  protocol::RoomEvent left;
+  EXPECT_TRUE(WaitEvent(*alice.client, protocol::RoomEvent::PLAYER_LEFT, left));
   EXPECT_TRUE(ServerStillWorks(server));
 }
 

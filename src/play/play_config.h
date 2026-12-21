@@ -8,10 +8,28 @@
 
 namespace game::play {
 
+// 방 하나의 맵 구성(docs/content-maps.md 8절).
+enum class MapLayout : std::uint8_t {
+  // 맵 하나(농장)에 시작 집, 집, 나무, 돌이 모두 있고 건설 구역/자원 구역으로 나뉜다(조각 2까지의 구성). 부하 비교와
+  // 맵과 무관한 기존 시험용으로 남긴다.
+  kSingle,
+  // 농장(0, 가운데) - 숲(1, 서쪽, 나무) - 채석장(2, 동쪽, 돌). 출입구로 이어진다. 기본 구성.
+  kFarmForestQuarry,
+};
+
 struct PlayConfig {
   // 맵 크기와 이동 단위는 센티미터(Unreal과 같음). 원점은 한쪽 모서리이고 장애물은 없다.
+  // 맵이 여러 개면 모든 맵이 이 크기이고 좌표는 맵마다 따로다(원점은 그 맵의 모서리).
   float map_width_cm = 5000.0f;
   float map_height_cm = 5000.0f;
+
+  // ---- 맵 여러 개 (docs/content-maps.md 5.2, 5.3). 임의 기본값 ----
+  MapLayout map_layout = MapLayout::kFarmForestQuarry;
+  float exit_width_cm = 400.0f;              // 출입구 폭(가장자리 방향). 가장자리의 가운데에 있다
+  float exit_cross_distance_cm = 50.0f;      // 몸 중심이 출입구 가장자리에서 이 거리 이하(경계 포함)면 넘어간다
+  float exit_arrival_distance_cm = 150.0f;   // 이웃 맵의 맞은편 출입구에서 이만큼 안쪽에 도착한다(> 넘어가는 거리)
+  float exit_front_clear_cm = 300.0f;        // 출입구 앞(출입구 폭 x 이 깊이)에는 짓지 못하고 노드가 놓이지 않는다
+  float arrival_clear_radius_cm = 200.0f;    // 도착 자리(출입구 폭 전체의 도착 선분) 둘레 이 반지름 안에는 노드가 놓이지 않는다
 
   float move_speed_cm_per_s = 360.0f;  // 방향 벡터 길이 1일 때의 속도(이전 300, 조정함)
   float player_radius_cm = 40.0f;      // 맵 경계 처리에만 쓴다(플레이어끼리는 충돌하지 않는다)
@@ -33,7 +51,7 @@ struct PlayConfig {
   // 고갈된 노드는 밤 정산에 되살아난다(docs/content-day.md 5.4). 예전의 틱 기준 재생(respawn_ticks)은 없앴다.
   float node_min_gap_cm = 150.0f;            // 노드 사이 최소 거리
   float node_edge_margin_cm = 200.0f;        // 맵 가장자리에서 이만큼 안쪽에만 둔다
-  float spawn_clear_radius_cm = 500.0f;      // 맵 중앙(시작 위치) 이 반지름 안에는 두지 않는다
+  float spawn_clear_radius_cm = 500.0f;      // 맵 중앙(시작 위치) 이 반지름 안에는 두지 않는다(시작 칸이 있는 맵에만)
   std::uint64_t layout_seed = 20240607;      // 배치 생성 시드. 같은 설정이면 모든 방이 같은 배치
 
   // ---- 집 짓기와 이동 충돌 (docs/content-roadmap.md). 임의 기본값 ----
@@ -55,6 +73,7 @@ struct PlayConfig {
   // 맵 중앙의 정사각형(한 변 = 이 값의 2배)이 건설 구역이다. 건물은 발자국 전체가 이 안에만 들어갈 수 있고, 자원 노드는
   // 이 구역(노드 충돌 반지름만큼 넓힌 것)의 밖에만 놓이고 재생한다. 그래서 건물이 아무리 늘어도 노드가 설 자리가 줄지 않는다.
   // 0이면 구역 제한이 없다(건물은 맵 어디든, 노드는 시작 영역만 피해 어디든).
+  // **kSingle 구성에서만 쓴다.** 기본 구성(kFarmForestQuarry)은 맵 분리가 구역 분리를 대신해 농장 맵 전체가 건설 가능하다.
   float build_zone_half_size_cm = 1200.0f;
   // 재생할 자리를 못 찾았을 때 다시 찾기까지 기다리는 틱 수(매 틱 찾지 않는다)
   std::uint32_t respawn_retry_ticks = 20;

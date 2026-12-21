@@ -19,7 +19,7 @@
 
 | 항목 | 값 | 출처 |
 | --- | --- | --- |
-| 서버 자동 시험 | 입출력 분리 시점에 `ctest` 427개 통과, **지금은 685개 등록, 648개 통과**(지금의 숫자는 docs/status.md가 기준. 입출력 분리 시점 MySQL 대상 11개는 비밀번호 없으면 건너뜀, 실제 MySQL로 13개 통과 확인) | CLAUDE.md, docs/stage2.md |
+| 서버 자동 시험 | 입출력 분리 시점에 `ctest` 427개 통과, **지금은 746개 등록, 709개 통과**(지금의 숫자는 docs/status.md가 기준. 입출력 분리 시점 MySQL 대상 11개는 비밀번호 없으면 건너뜀, 실제 MySQL로 13개 통과 확인) | CLAUDE.md, docs/stage2.md |
 | 통합 시험 반복 | 통합 시험을 입출력 스레드 4개로도 반복(`_io4` 항목) | CLAUDE.md |
 | 변형 검증(시험이 쓸모 있는지 확인) | 서버 채집 20가지, 건설/충돌 30가지(처음 3가지 놓침, 그중 1가지는 동등 변형), 입출력 분리 3가지, Unreal 접속 4, 메시지 9(1가지는 시험 불가), 보간/서브시스템 10, UI 5, 채집 8, 건설 10 | docs/server-journey.md 7.2, docs/unreal-client-structure.md 4 |
 | Unreal C++ | 약 7,000줄(시험 커맨들릿 포함), 46개 파일 | docs/unreal-client-structure.md |

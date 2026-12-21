@@ -18,16 +18,19 @@ namespace {
 constexpr float kDt = 0.05f;
 
 // 거리 판정에 걸리지 않도록 허용 거리를 맵 전체보다 크게 한 설정.
+// 맵 하나(kSingle): 노드가 농장(시작 위치가 있는 맵)에 있는 조각 2의 구성. 채집 규칙 자체는 맵과 무관하므로 그대로 시험한다
+// (맵 여러 개에서의 채집 규칙은 play_maps_test).
 PlayConfig WideRange() {
   PlayConfig config;
+  config.map_layout = MapLayout::kSingle;
   config.gather_range_cm = 100000.0f;
   return config;
 }
 
 void Advance(Room& room, std::uint32_t ticks) {
   for (std::uint32_t i = 0; i < ticks; ++i) {
-    room.world().Step(kDt);
-    room.resources().Advance(room.world().tick());
+    room.Step(kDt);
+    room.resources().Advance(room.tick());
   }
 }
 
@@ -554,7 +557,7 @@ TEST(RoomGatherTest, ADepletedNodeStaysDepletedAllDayAndReturnsAfterTheNight) {
   EXPECT_EQ(room.Gather(1, 1).status, GatherStatus::kNodeDepleted);
   Advance(room, 5000);
   EXPECT_EQ(room.resources().Find(1)->hp, 0u) << "밤 정산 전에는 하루 종일 고갈";
-  const NightReport report = room.RunNight(room.world().tick(), false);
+  const NightReport report = room.RunNight(room.tick(), false);
   EXPECT_EQ(report.respawned, 1u);
   EXPECT_EQ(room.resources().Find(1)->hp, 1u);
   EXPECT_EQ(room.Gather(1, 1).status, GatherStatus::kOk) << "재생한 노드는 다시 칠 수 있다";

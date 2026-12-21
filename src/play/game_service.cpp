@@ -61,7 +61,51 @@ protocol::PlayerInfo MakePlayerInfo(const Member& member) {
   protocol::PlayerInfo info;
   info.set_player_id(member.player_id);
   info.set_nickname(member.nickname);
+  info.set_map_id(member.map_id);
   return info;
+}
+
+void FillNode(const ResourceNode& node, protocol::ResourceNode* out) {
+  out->set_node_id(node.id);
+  out->set_kind(node.kind == ResourceKind::kTree ? protocol::RESOURCE_TREE : protocol::RESOURCE_ROCK);
+  out->set_x(node.x);
+  out->set_y(node.y);
+  out->set_hp(node.hp);
+  out->set_max_hp(node.max_hp);
+}
+
+void FillLandmark(const Landmark& landmark, protocol::Landmark* out) {
+  out->set_kind(protocol::LANDMARK_FARMHOUSE);
+  out->set_x(landmark.x);
+  out->set_y(landmark.y);
+  out->set_width(landmark.width);
+  out->set_height(landmark.height);
+}
+
+protocol::MapKind ToProtoMapKind(MapKind kind) {
+  switch (kind) {
+    case MapKind::kFarm: return protocol::MAP_FARM;
+    case MapKind::kForest: return protocol::MAP_FOREST;
+    case MapKind::kQuarry: return protocol::MAP_QUARRY;
+  }
+  return protocol::MAP_FARM;
+}
+
+void FillMapInfo(const MapDef& def, protocol::MapInfo* out) {
+  out->set_map_id(def.id);
+  out->set_kind(ToProtoMapKind(def.kind));
+  out->set_width(def.width);
+  out->set_height(def.height);
+  for (const MapExit& exit : def.exits) {
+    protocol::MapExit* proto_exit = out->add_exits();
+    float x = 0.0f;
+    float y = 0.0f;
+    ExitPoint(def, exit, x, y);
+    proto_exit->set_to_map_id(exit.to_map_id);
+    proto_exit->set_x(x);
+    proto_exit->set_y(y);
+    proto_exit->set_width(exit.width);
+  }
 }
 
 }  // namespace
@@ -83,7 +127,8 @@ std::string GameStats::Summary() const {
       << " 전송=" << tick_us_deliver.load() << " 합=" << tick_us_total.load() << "}"
       << " 하루{정산=" << days_started.load() << " 강제=" << forced_nights.load() << " 정산시간=" << night_us.load()
       << "us 최대정산=" << max_night_micros.load() << "us 잠=" << sleeps_ok.load() << " 잠거부=" << sleeps_rejected.load()
-      << "}";
+      << "}"
+      << " 맵{이동=" << map_changes.load() << "}";
   return out.str();
 }
 
@@ -135,6 +180,11 @@ const Room* GameService::FindRoom(const std::string& code) const {
   return it == rooms_.end() ? nullptr : it->second.get();
 }
 
+Room* GameService::FindRoomForTest(const std::string& code) {
+  const auto it = rooms_.find(code);
+  return it == rooms_.end() ? nullptr : it->second.get();
+}
+
 std::string GameService::RoomCodeOf(std::uint64_t client_id) const {
   const auto it = connections_.find(client_id);
   return it == connections_.end() ? std::string() : it->second.room_code;
@@ -159,29 +209,40 @@ protocol::RoomState GameService::MakeRoomState(const Room& room, std::uint32_t y
   for (const auto& member : room.members()) {
     *state.add_players() = MakePlayerInfo(member);
   }
-  for (const auto& node : room.resources().nodes()) {
-    protocol::ResourceNode* out = state.add_nodes();
-    out->set_node_id(node.id);
-    out->set_kind(node.kind == ResourceKind::kTree ? protocol::RESOURCE_TREE : protocol::RESOURCE_ROCK);
-    out->set_x(node.x);
-    out->set_y(node.y);
-    out->set_hp(node.hp);
-    out->set_max_hp(node.max_hp);
+  // 노드, 구조물, 고정 물체는 내가 있는 맵의 것만 담는다(입장 직후에는 항상 농장 맵). docs/content-maps.md 6절.
+  const Member* me = room.FindByPlayer(your_player_id);
+  const std::uint32_t map_id = me != nullptr ? me->map_id : kFarmMapId;
+  for (const auto& node : room.resources(map_id).nodes()) {
+    FillNode(node, state.add_nodes());
   }
-  for (const Structure& structure : room.structures().structures()) {
+  for (const Structure& structure : room.structures(map_id).structures()) {
     *state.add_structures() = MakeStructure(structure);
   }
   *state.mutable_clock() = MakeDayClock(room);
-  for (const Landmark& landmark : room.landmarks()) {
-    protocol::Landmark* out = state.add_landmarks();
-    out->set_kind(protocol::LANDMARK_FARMHOUSE);
-    out->set_x(landmark.x);
-    out->set_y(landmark.y);
-    out->set_width(landmark.width);
-    out->set_height(landmark.height);
+  for (const Landmark& landmark : room.landmarks(map_id)) {
+    FillLandmark(landmark, state.add_landmarks());
   }
   for (const std::uint32_t id : room.SleepingPlayerIds()) {
     state.add_sleeping_player_ids(id);
+  }
+  state.set_map_id(map_id);
+  for (std::uint32_t i = 0; i < room.map_count(); ++i) {
+    FillMapInfo(room.map_def(i), state.add_maps());
+  }
+  return state;
+}
+
+protocol::MapState GameService::MakeMapState(const Room& room, std::uint32_t map_id) const {
+  protocol::MapState state;
+  state.set_map_id(map_id);
+  for (const auto& node : room.resources(map_id).nodes()) {
+    FillNode(node, state.add_nodes());
+  }
+  for (const Structure& structure : room.structures(map_id).structures()) {
+    *state.add_structures() = MakeStructure(structure);
+  }
+  for (const Landmark& landmark : room.landmarks(map_id)) {
+    FillLandmark(landmark, state.add_landmarks());
   }
   return state;
 }
@@ -447,7 +508,7 @@ void GameService::HandleGather(const std::shared_ptr<GameClient>& client, const 
     if (it != rooms_.end()) {
       Room& room = *it->second;
       const bool was_depleted = [&] {
-        const ResourceNode* node = room.resources().Find(request.node_id());
+        const ResourceNode* node = room.FindNode(request.node_id());
         return node != nullptr && node->hp == 0;
       }();
       const Member* before = room.FindByClient(client->client_id());
@@ -455,7 +516,7 @@ void GameService::HandleGather(const std::shared_ptr<GameClient>& client, const 
       const std::uint32_t stone_before = before != nullptr ? before->stone : 0;
       outcome = room.Gather(client->client_id(), request.node_id());
       if (outcome.status == GatherStatus::kOk) {
-        const ResourceNode* node = room.resources().Find(request.node_id());
+        const ResourceNode* node = room.FindNode(request.node_id());
         if (!was_depleted && node != nullptr && node->hp == 0) {
           ++stats_.nodes_depleted;
         }
@@ -586,14 +647,26 @@ void GameService::Tick(std::uint32_t steps) {
   const auto started = std::chrono::steady_clock::now();
   const float dt = config_.TickSeconds();
 
-  // 1) 계산: 모든 방의 위치를 steps번 계산하고, 방마다 마지막 상태의 스냅샷과 수신자 목록을 확보한다.
-  struct Outgoing {
-    std::vector<std::shared_ptr<GameClient>> targets;
+  // 1) 계산: 모든 방의 위치를 steps번 계산하고(매번 맵 이동 판정), 방마다 마지막 상태의 메시지와 수신자 목록을 확보한다.
+  //    맵이 여러 개면 스냅샷, 노드 변화, 구조물 변화는 맵마다 만들고 그 맵에 있는 사람이 받는다(docs/content-maps.md 5.6).
+  struct MapOutgoing {
+    bool used = false;                           // 이 맵에 받을 사람이 있다
     protocol::WorldSnapshot snapshot;
-    protocol::ResourceUpdate resource_update;  // 바뀐 노드가 없으면 nodes가 비어 있고 보내지 않는다
+    protocol::ResourceUpdate resource_update;    // 바뀐 노드가 없으면 nodes가 비어 있고 보내지 않는다
     protocol::StructureUpdate structure_update;  // 바뀐 구조물이 없으면 structures가 비어 있고 보내지 않는다
+  };
+  struct Recipient {
+    std::shared_ptr<GameClient> client;
+    std::uint32_t map_id = 0;
+    int entered = -1;  // 이 틱에 맵이 바뀌었으면 map_entered의 번호
+  };
+  struct Outgoing {
+    std::vector<Recipient> recipients;
+    std::vector<MapOutgoing> maps;               // map_id 순서
     bool day_started = false;                    // 이 틱에 밤 정산을 했으면 DayStarted를 가장 먼저 보낸다
     protocol::DayStarted day_started_message;
+    std::vector<protocol::RoomEvent> map_events;   // RoomEvent{MAP_CHANGED}, 일어난 순서. 방 전원
+    std::vector<protocol::MapEntered> map_entered; // 맵이 바뀐 본인에게
     bool sleep_changed = false;                  // 잠든 사람 목록이 바뀌었으면 SleepUpdate를 마지막에 보낸다
     protocol::SleepUpdate sleep_update;
   };
@@ -608,13 +681,13 @@ void GameService::Tick(std::uint32_t steps) {
     Room& room = *entry.second;
     const auto t0 = Clock::now();
     for (std::uint32_t i = 0; i < steps; ++i) {
-      room.world().Step(dt);
+      room.Step(dt);  // 모든 맵의 이동 계산 -> 방 틱 +1 -> 맵 이동 판정
     }
     const auto t1 = Clock::now();
-    const std::uint64_t tick = room.world().tick();
+    const std::uint64_t tick = room.tick();
 
-    // 밤 정산 판정은 이동 계산 뒤에 한다. 따라잡기 틱(steps > 1)이 하루 끝을 넘어도 정산은 한 번이고 새 날은 이 틱에서
-    // 시작한다(docs/content-day.md 5.3).
+    // 밤 정산 판정은 이동 계산과 맵 이동 판정 뒤에 한다. 따라잡기 틱(steps > 1)이 하루 끝을 넘어도 정산은 한 번이고 새 날은
+    // 이 틱에서 시작한다(docs/content-day.md 5.3).
     const NightTrigger trigger = room.ShouldEndDay(tick);
     bool night = false;
     bool forced = false;
@@ -643,43 +716,103 @@ void GameService::Tick(std::uint32_t steps) {
     const auto t2 = Clock::now();
     step_ns += t1 - t0;
     update_ns += t2 - t_update;
+
+    // 바뀐 것은 받을 사람이 없어도 매 틱 꺼내 비운다(사람이 없는 맵의 변화가 쌓였다가 나중에 한꺼번에 나가지 않게).
     Outgoing out;
-    out.targets = RecipientsOf(room, 0);
-    if (out.targets.empty()) {
+    out.maps.resize(room.map_count());
+    for (std::uint32_t map_id = 0; map_id < room.map_count(); ++map_id) {
+      MapOutgoing& map_out = out.maps[map_id];
+      for (const auto& change : room.resources(map_id).TakeChanges()) {
+        protocol::ResourceNodeState* node = map_out.resource_update.add_nodes();
+        node->set_node_id(change.node_id);
+        node->set_hp(change.hp);
+        node->set_x(change.x);
+        node->set_y(change.y);
+      }
+      for (const Structure& changed : room.structures(map_id).TakeChanges()) {
+        *map_out.structure_update.add_structures() = MakeStructure(changed);
+      }
+    }
+    const std::vector<MapChange> map_changes = room.TakeMapChanges();
+    for (const MapChange& change : map_changes) {
+      if (change.through_exit) ++stats_.map_changes;
+    }
+    std::vector<std::uint32_t> sleepers;
+    const bool sleep_changed = room.TakeSleepChange(sleepers);
+
+    for (const Member& member : room.members()) {
+      const auto connection = connections_.find(member.client_id);
+      if (connection == connections_.end()) continue;
+      if (auto client = connection->second.client.lock()) {
+        out.recipients.push_back(Recipient{std::move(client), member.map_id, -1});
+      }
+    }
+    if (out.recipients.empty()) {
       build_ns += Clock::now() - t2;
       continue;
     }
-    for (const auto& change : room.resources().TakeChanges()) {
-      protocol::ResourceNodeState* node = out.resource_update.add_nodes();
-      node->set_node_id(change.node_id);
-      node->set_hp(change.hp);
-      node->set_x(change.x);
-      node->set_y(change.y);
-    }
-    out.resource_update.set_tick(room.world().tick());
-    for (const Structure& changed : room.structures().TakeChanges()) {
-      *out.structure_update.add_structures() = MakeStructure(changed);
-    }
-    out.structure_update.set_tick(room.world().tick());
+
     if (night) {
       out.day_started = true;
       out.day_started_message.set_tick(tick);
       *out.day_started_message.mutable_clock() = MakeDayClock(room);
       out.day_started_message.set_forced(forced);
     }
-    std::vector<std::uint32_t> sleepers;
-    if (room.TakeSleepChange(sleepers)) {
+    // 맵 이동: 방 전원에게 RoomEvent{MAP_CHANGED}(일어난 순서), 맵이 바뀐 본인에게는 이 틱 끝의 새 맵 상태(MapEntered).
+    // 한 틱에 두 번 바뀐 사람(넘어간 틱에 밤 정산)은 이벤트를 둘 받고 MapEntered는 마지막 맵으로 하나만 받는다.
+    for (const MapChange& change : map_changes) {
+      const Member* member = room.FindByPlayer(change.player_id);
+      if (member == nullptr) continue;
+      protocol::RoomEvent event;
+      event.set_kind(protocol::RoomEvent::MAP_CHANGED);
+      *event.mutable_player() = MakePlayerInfo(*member);
+      event.mutable_player()->set_map_id(change.to_map_id);
+      event.set_host_player_id(room.host_player_id());
+      event.set_map_id(change.to_map_id);
+      out.map_events.push_back(std::move(event));
+    }
+    for (Recipient& recipient : out.recipients) {
+      out.maps[recipient.map_id].used = true;
+    }
+    for (const Member& member : room.members()) {
+      const bool changed = std::any_of(map_changes.begin(), map_changes.end(),
+                                       [&](const MapChange& change) { return change.player_id == member.player_id; });
+      if (!changed) continue;
+      const auto found = std::find_if(out.recipients.begin(), out.recipients.end(), [&](const Recipient& recipient) {
+        return recipient.client->client_id() == member.client_id;
+      });
+      if (found == out.recipients.end()) continue;
+      protocol::MapEntered entered;
+      entered.set_tick(tick);
+      *entered.mutable_map() = MakeMapState(room, member.map_id);
+      if (const PlayerBody* body = room.world(member.map_id).Find(member.player_id)) {
+        entered.set_x(body->x);
+        entered.set_y(body->y);
+      }
+      found->entered = static_cast<int>(out.map_entered.size());
+      out.map_entered.push_back(std::move(entered));
+    }
+    if (sleep_changed) {
       out.sleep_changed = true;
       out.sleep_update.set_tick(tick);
       for (const std::uint32_t id : sleepers) out.sleep_update.add_sleeping_player_ids(id);
     }
-    out.snapshot.set_tick(room.world().tick());
-    for (const auto& body : room.world().players()) {
-      protocol::PlayerState* state = out.snapshot.add_players();
-      state->set_player_id(body.id);
-      state->set_x(body.x);
-      state->set_y(body.y);
-      state->set_last_input_seq(body.last_input_seq);
+    for (std::uint32_t map_id = 0; map_id < room.map_count(); ++map_id) {
+      MapOutgoing& map_out = out.maps[map_id];
+      if (!map_out.used) continue;
+      map_out.resource_update.set_tick(tick);
+      map_out.resource_update.set_map_id(map_id);
+      map_out.structure_update.set_tick(tick);
+      map_out.structure_update.set_map_id(map_id);
+      map_out.snapshot.set_tick(tick);
+      map_out.snapshot.set_map_id(map_id);
+      for (const auto& body : room.world(map_id).players()) {
+        protocol::PlayerState* state = map_out.snapshot.add_players();
+        state->set_player_id(body.id);
+        state->set_x(body.x);
+        state->set_y(body.y);
+        state->set_last_input_seq(body.last_input_seq);
+      }
     }
     outgoing.push_back(std::move(out));
     build_ns += Clock::now() - t2;
@@ -693,22 +826,30 @@ void GameService::Tick(std::uint32_t steps) {
   // 2) 전송: 여기서부터는 방 컨테이너를 순회하지 않는다. 느린 수신자 때문에 연결이 닫혀 OnDisconnect가
   //    불려도(방이 지워질 수 있음) 위 단계에서 확보한 강한 참조만 쓰므로 안전하다.
   for (const auto& out : outgoing) {
-    for (const auto& target : out.targets) {
+    for (const auto& recipient : out.recipients) {
+      GameClient& target = *recipient.client;
       if (out.day_started) {
-        target->Deliver(protocol::MessageId::kDayStarted, out.day_started_message);  // 정산한 틱에는 가장 먼저
+        target.Deliver(protocol::MessageId::kDayStarted, out.day_started_message);  // 정산한 틱에는 가장 먼저
       }
-      target->Deliver(protocol::MessageId::kWorldSnapshot, out.snapshot);
+      for (const auto& event : out.map_events) {
+        target.Deliver(protocol::MessageId::kRoomEvent, event);
+      }
+      if (recipient.entered >= 0) {
+        target.Deliver(protocol::MessageId::kMapEntered, out.map_entered[static_cast<std::size_t>(recipient.entered)]);
+      }
+      const MapOutgoing& map_out = out.maps[recipient.map_id];
+      target.Deliver(protocol::MessageId::kWorldSnapshot, map_out.snapshot);
       ++stats_.snapshots_sent;
-      if (out.resource_update.nodes_size() > 0) {
-        target->Deliver(protocol::MessageId::kResourceUpdate, out.resource_update);
+      if (map_out.resource_update.nodes_size() > 0) {
+        target.Deliver(protocol::MessageId::kResourceUpdate, map_out.resource_update);
         ++stats_.resource_updates_sent;
       }
-      if (out.structure_update.structures_size() > 0) {
-        target->Deliver(protocol::MessageId::kStructureUpdate, out.structure_update);
+      if (map_out.structure_update.structures_size() > 0) {
+        target.Deliver(protocol::MessageId::kStructureUpdate, map_out.structure_update);
         ++stats_.structure_updates_sent;
       }
       if (out.sleep_changed) {
-        target->Deliver(protocol::MessageId::kSleepUpdate, out.sleep_update);
+        target.Deliver(protocol::MessageId::kSleepUpdate, out.sleep_update);
       }
     }
   }

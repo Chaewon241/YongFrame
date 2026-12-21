@@ -854,8 +854,10 @@ TEST(MySqlFarmRepository, UnsafeTableNamesAreRejected) {
 
 // ============================================================ 서버 전체 + MySQL 농장
 
+// 맵 하나(kSingle): 농장에서 바로 노드를 쳐서 자원을 모은다(저장 규칙은 맵 구성과 무관하다. docs/content-maps.md 7절).
 server::ServerConfig FarmServerConfig(std::uint64_t flush_ticks = 100000, std::uint32_t bench_day_ticks = 10) {
   server::ServerConfig config = DefaultServerConfig();
+  config.play.map_layout = play::MapLayout::kSingle;
   config.play.gather_range_cm = 100000.0f;
   config.play.gather_cooldown_ticks = 0;
   config.play.tree_hp = 1000;

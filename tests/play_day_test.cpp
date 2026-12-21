@@ -14,6 +14,13 @@ namespace {
 
 constexpr float kDt = 0.05f;
 
+// 맵 하나(kSingle): 노드 재생을 다루는 밤 정산 시험이 농장 맵의 노드를 쓴다(맵 여러 개의 밤 정산은 play_maps_test).
+PlayConfig SingleMap() {
+  PlayConfig config;
+  config.map_layout = MapLayout::kSingle;
+  return config;
+}
+
 // 노드가 없는 설정(잠과 시계만 따로 시험한다). 시작 집은 기본값 그대로 있다.
 PlayConfig NoNodes() {
   PlayConfig config;
@@ -24,7 +31,7 @@ PlayConfig NoNodes() {
 
 void Steps(Room& room, std::uint64_t ticks) {
   for (std::uint64_t i = 0; i < ticks; ++i) {
-    room.world().Step(kDt);
+    room.Step(kDt);
   }
 }
 
@@ -96,7 +103,7 @@ TEST(DayClockTest, AnElapsedLongerThanTheDayIsCutToTheDayLengthAndForcesTheNextN
   Fill(room, 1);
   EXPECT_EQ(room.DayElapsed(), 12000u);
   Steps(room, 1);
-  EXPECT_EQ(room.ShouldEndDay(room.world().tick()), NightTrigger::kForced);
+  EXPECT_EQ(room.ShouldEndDay(room.tick()), NightTrigger::kForced);
   Room exact("222222", NoNodes());
   EXPECT_FALSE(exact.RestoreClock(2, 12000)) << "하루 길이와 같으면 자르지 않는다";
   Room zero("333333", NoNodes());
@@ -146,7 +153,7 @@ TEST(SleepTest, ACompletedHouseCanBeSleptAtButAHouseUnderConstructionCannot) {
   // 집(300 x 300) 위 면이 정확히 150 cm 아래(y = 2250)에 오게 짓는다.
   room.structures().Add(StructureType::kHouse, 2400.0f, 2100.0f);
   EXPECT_EQ(room.Sleep(1, true).status, SleepStatus::kTooFar) << "건설 중인 집 앞에서는 잘 수 없다";
-  room.structures().CompleteAll(room.world().tick());
+  room.structures().CompleteAll(room.tick());
   const SleepOutcome out = room.Sleep(1, true);
   EXPECT_EQ(out.status, SleepStatus::kOk) << "완공된 집 앞(150.0 cm)에서는 잔다";
   EXPECT_TRUE(out.sleeping);
@@ -298,9 +305,9 @@ TEST(NightTriggerTest, EveryoneAsleepEndsTheDayButOneAwakeDoesNot) {
   room.ApplyInput(2, 1, 0.0f, 1.0f);
   Steps(room, 10);  // 180 cm 북쪽: y = 2580
   ASSERT_EQ(room.Sleep(1, true).status, SleepStatus::kOk);
-  EXPECT_EQ(room.ShouldEndDay(room.world().tick()), NightTrigger::kNone) << "한 명이라도 깨어 있으면 하지 않는다";
+  EXPECT_EQ(room.ShouldEndDay(room.tick()), NightTrigger::kNone) << "한 명이라도 깨어 있으면 하지 않는다";
   ASSERT_EQ(room.Sleep(2, true).status, SleepStatus::kOk);
-  EXPECT_EQ(room.ShouldEndDay(room.world().tick()), NightTrigger::kAllAsleep);
+  EXPECT_EQ(room.ShouldEndDay(room.tick()), NightTrigger::kAllAsleep);
 }
 
 TEST(NightTriggerTest, TheLastAwakePlayerLeavingEndsTheDayAndANewJoinerBlocksIt) {
@@ -359,11 +366,11 @@ void PrepareBusyDay(Room& room) {
 }
 
 TEST(NightTest, TheNightCompletesBuildsRespawnsWakesMovesAndTurnsTheDay) {
-  const PlayConfig config;
+  const PlayConfig config = SingleMap();
   Room room("111111", config);
   PrepareBusyDay(room);
   const std::uint32_t seq1 = room.world().Find(PlayerOf(room, 1))->last_input_seq;
-  const std::uint64_t tick = room.world().tick();
+  const std::uint64_t tick = room.tick();
 
   const NightReport report = room.RunNight(tick, false);
   EXPECT_EQ(report.completed, 2u);
@@ -430,13 +437,13 @@ TEST(NightTest, AForcedNightReportsForcedAndStillWakesEveryone) {
 }
 
 TEST(NightTest, TheSameStateAlwaysGivesTheSameNight) {
-  const PlayConfig config;
+  const PlayConfig config = SingleMap();
   Room a("111111", config);
   Room b("222222", config);
   PrepareBusyDay(a);
   PrepareBusyDay(b);
-  a.RunNight(a.world().tick(), false);
-  b.RunNight(b.world().tick(), false);
+  a.RunNight(a.tick(), false);
+  b.RunNight(b.tick(), false);
   ASSERT_EQ(a.resources().nodes().size(), b.resources().nodes().size());
   for (std::size_t i = 0; i < a.resources().nodes().size(); ++i) {
     EXPECT_EQ(a.resources().nodes()[i].x, b.resources().nodes()[i].x) << i;
@@ -455,7 +462,7 @@ TEST(NightTest, NodesRespawnAroundTheMorningSpotsSoNobodyIsPushedAsideAtDawn) {
   // 5.4절의 순서(3 깨우기와 아침 위치 -> 4 재생)를 시험한다. 기본값에서는 노드가 건설 구역 밖에만 생겨 순서가 결과를
   // 바꾸지 않으므로, 구역이 없는 작은 맵(노드 자리 [200, 800])을 쓴다. 사람은 밤마다 시작 칸에서 먼 구석에 있다.
   // 재생이 먼저라면 노드가 밤 위치만 피해서 아침 자리(400, 400)에 나타날 수 있고, 그러면 사람이 빈 자리로 밀려난다.
-  PlayConfig config;
+  PlayConfig config = SingleMap();
   config.map_width_cm = 1000.0f;
   config.map_height_cm = 1000.0f;
   config.tree_count = 1;
@@ -472,7 +479,7 @@ TEST(NightTest, NodesRespawnAroundTheMorningSpotsSoNobodyIsPushedAsideAtDawn) {
     if (round == 0) Fill(room, 1);
     ASSERT_EQ(room.ApplyInput(1, ++seq, 1.0f, 1.0f), InputResult::kApplied);
     Steps(room, 40);  // 구석(약 (900, 900))으로 간다
-    room.RunNight(room.world().tick(), false);
+    room.RunNight(room.tick(), false);
     const PlayerBody* body = room.world().Find(PlayerOf(room, 1));
     ASSERT_EQ(body->x, 400.0f) << "라운드 " << round << ": 아침에는 자기 칸의 시작 위치에 선다";
     ASSERT_EQ(body->y, 400.0f) << "라운드 " << round;
@@ -482,7 +489,7 @@ TEST(NightTest, NodesRespawnAroundTheMorningSpotsSoNobodyIsPushedAsideAtDawn) {
 
 TEST(NightTest, ANodeWithNoFreeSpotAtNightIsRetriedEveryTwentyTicksDuringTheDay) {
   // 작은 맵(600 x 600, 노드 자리 [200, 400])에 몸이 큰 사람 하나가 가운데 서면 모든 자리를 막는다.
-  PlayConfig config;
+  PlayConfig config = SingleMap();
   config.map_width_cm = 600.0f;
   config.map_height_cm = 600.0f;
   config.tree_count = 1;
@@ -508,12 +515,12 @@ TEST(NightTest, ANodeWithNoFreeSpotAtNightIsRetriedEveryTwentyTicksDuringTheDay)
 }
 
 TEST(NightTest, NightsInOneRoomDoNotTouchAnotherRoom) {
-  const PlayConfig config;
+  const PlayConfig config = SingleMap();
   Room a("111111", config);
   Room b("222222", config);
   PrepareBusyDay(a);
   PrepareBusyDay(b);
-  a.RunNight(a.world().tick(), false);
+  a.RunNight(a.tick(), false);
   EXPECT_EQ(b.day(), 1u);
   EXPECT_EQ(b.structures().Find(1)->state, StructureState::kBuilding);
   EXPECT_EQ(b.resources().Find(1)->hp, 0u);
@@ -532,7 +539,7 @@ TEST(NightTest, ARestoredHouseOnTheFarmhouseSpotDoesNotBreakAnything) {
   room.ApplyInput(3, 1, 0.0f, 1.0f);
   Steps(room, 20);
   room.Sleep(1, true);
-  const NightReport report = room.RunNight(room.world().tick(), true);
+  const NightReport report = room.RunNight(room.tick(), true);
   EXPECT_EQ(report.completed, 1u);
   for (const auto& body : room.world().players()) {
     EXPECT_TRUE(room.world().IsFree(body.x, body.y));

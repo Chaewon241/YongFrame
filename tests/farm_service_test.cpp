@@ -277,8 +277,10 @@ TEST(FarmService, ShutdownSavesTheOpenFarmsAndTheirPlayers) {
 
 // ============================================================ 시계 저장과 복원 (docs/content-day.md 7절, 완료 기준 9)
 
+// 맵 하나(kSingle): 채집하는 시험이 농장에서 바로 노드를 친다(저장 규칙은 맵 구성과 무관하다. docs/content-maps.md 7절).
 PlayConfig ClockConfig(std::uint32_t bench_day_ticks = 0, std::uint64_t flush_ticks = 0) {
   PlayConfig config = TestConfig();
+  config.map_layout = MapLayout::kSingle;
   config.bench_day_ticks = bench_day_ticks;
   config.farm_flush_interval_ticks = flush_ticks;
   config.gather_range_cm = 100000.0f;
@@ -435,6 +437,55 @@ TEST(FarmClock, AGuestRoomsNightIsNeverSaved) {
   f.Settle();
   EXPECT_EQ(f.repo->save_calls(), 0u) << "게스트 방은 시계를 저장하지 않는다";
   EXPECT_EQ(f.repo->farm_count(), 0u);
+}
+
+// ============================================================ 맵 여러 개 (docs/content-maps.md 7절, 완료 기준 10)
+
+TEST(FarmMaps, AHouseSavedInTheSingleMapDaysOpensOnTheFarmMapAtTheSameSpot) {
+  Fixture f;  // 기본 구성(농장/숲/채석장)
+  ASSERT_EQ(f.service.config().map_layout, MapLayout::kFarmForestQuarry);
+  farm::StoredStructure center;
+  center.structure_id = 1;
+  center.x = 2400.0f;
+  center.y = 2000.0f;
+  center.state = 1;
+  farm::StoredStructure corner = center;  // 옛 건설 구역의 모서리 근처
+  corner.structure_id = 2;
+  corner.x = 1500.0f;
+  corner.y = 3500.0f;
+  f.repo->Seed(1, "123456", {center, corner});
+  auto alice = f.accounts.Login(1, 1, "alice_01");
+  const auto opened = f.Create(alice);
+  ASSERT_EQ(opened.result(), protocol::GAME_OK);
+  EXPECT_EQ(opened.state().map_id(), 0u) << "농장 맵의 시작 칸에서 시작한다";
+  ASSERT_EQ(opened.state().structures_size(), 2);
+  EXPECT_EQ(opened.state().structures(0).x(), 2400.0f);
+  EXPECT_EQ(opened.state().structures(0).y(), 2000.0f);
+  EXPECT_EQ(opened.state().structures(1).x(), 1500.0f);
+  EXPECT_EQ(opened.state().structures(1).y(), 3500.0f);
+  EXPECT_EQ(opened.state().nodes_size(), 0);
+  EXPECT_EQ(opened.state().maps_size(), 3);
+  ASSERT_EQ(opened.state().players_size(), 1);
+  EXPECT_EQ(opened.state().players(0).map_id(), 0u);
+  const Room* room = f.service.FindRoom("123456");
+  ASSERT_NE(room, nullptr);
+  EXPECT_EQ(room->structures().size(), 2u) << "구조물은 농장 맵에 있다";
+}
+
+TEST(FarmMaps, LeavingFromTheForestAndComingBackStartsOnTheFarm) {
+  Fixture f;
+  auto alice = f.accounts.Login(1, 1, "alice_01");
+  const auto opened = f.Create(alice);
+  ASSERT_EQ(opened.result(), protocol::GAME_OK);
+  Room* room = f.service.FindRoomForTest(opened.state().room_code());
+  ASSERT_TRUE(room->PlaceMember(1, 1, 2500.0f, 2500.0f));  // 숲에 있다가
+  f.service.Tick();
+  f.service.HandleLeaveRoom(alice);  // 나간다(농장이 닫힌다)
+  f.Settle();
+  const auto again = f.Create(alice);
+  ASSERT_EQ(again.result(), protocol::GAME_OK);
+  EXPECT_EQ(again.state().map_id(), 0u) << "있던 맵은 저장하지 않는다";
+  EXPECT_EQ(again.state().players(0).map_id(), 0u);
 }
 
 }  // namespace

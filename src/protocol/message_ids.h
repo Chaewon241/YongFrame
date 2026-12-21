@@ -56,6 +56,9 @@ enum class MessageId : std::uint16_t {
   kLoginResponse = 123,
   kProfileRequest = 124,
   kProfileResponse = 125,
+
+  // 콘텐츠 조각 2.5: 맵 여러 개 (docs/content-maps.md)
+  kMapEntered = 126,  // 서버 -> 클라이언트
 };
 
 // enum class는 정수로 자동 변환되지 않으므로, 프레임의 message_id(uint16_t)와 비교할 때 쓴다.
@@ -101,6 +104,7 @@ inline constexpr bool IsKnownMessageId(std::uint16_t id) {
     case MessageId::kLoginResponse:
     case MessageId::kProfileRequest:
     case MessageId::kProfileResponse:
+    case MessageId::kMapEntered:
       return true;
   }
   return false;

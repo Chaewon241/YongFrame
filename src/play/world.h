@@ -1,6 +1,7 @@
 #pragma once
 
-// World: 한 방의 플레이어 위치와 이동 계산. 소켓, 방 관리, 시간 흐름을 모르는 순수 계산이다.
+// World: 맵 하나의 플레이어 위치와 이동 계산. 소켓, 방 관리, 시간 흐름을 모르는 순수 계산이다. 방에 맵이 여러 개면
+// 맵마다 World가 하나씩 있고, 방(Room::Step)이 모든 맵의 World를 같은 틱에 함께 돌린다(방 틱은 Room::tick() 하나).
 //
 // 서버가 위치를 소유한다(서버 판정). 클라이언트는 이동 "방향"만 보내고, 서버가 속도 상한과 맵 경계를
 // 적용해 위치를 계산한다. 계산은 고정 시간 간격(Step)으로 하므로 같은 입력 열이면 항상 같은 결과다.
@@ -8,6 +9,7 @@
 // 입력은 "마지막 입력이 계속 유효"하다. 정지하려면 방향 (0, 0)을 보내야 한다.
 
 #include <cstdint>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -56,10 +58,21 @@ class World {
   // 반지름 r인 몸이 (x, y)에 있어도 맵 안이고 장애물과 겹치지 않는가.
   bool IsFree(float x, float y) const;
 
+  // 자리를 고를 때의 추가 조건(예: 출입구의 넘어가는 구역이 아닐 것). nullptr이면 조건 없음.
+  using SpotFilter = std::function<bool(float x, float y)>;
+
   // 플레이어를 칸(slot) 번호에 맞는 시작 위치에 둔다. 같은 id가 이미 있으면 아무것도 하지 않는다.
   // 그 자리가 장애물(구조물, 노드)로 막혀 있으면 가장 가까운 빈 자리(격자 100 cm 단위로 바깥으로 찾음)에 둔다.
   void AddPlayer(std::uint32_t id, std::uint32_t slot);
   void RemovePlayer(std::uint32_t id);
+
+  // 다른 맵의 월드에서 옮겨 온 몸을 (body.x, body.y)에 넣는다(방향, 입력 번호는 그대로). 그 자리가 막혀 있거나 filter가
+  // 거부하면 AddPlayer와 같은 "가장 가까운 빈 자리" 규칙(filter도 만족하는 곳)을 쓴다. 같은 id가 이미 있으면 false.
+  bool InsertPlayer(PlayerBody body, const SpotFilter& filter = nullptr);
+  // 몸을 이 월드에서 빼서 돌려준다(맵 이동). 없으면 false.
+  bool ExtractPlayer(std::uint32_t id, PlayerBody& out);
+  // 플레이어를 (x, y)로 옮긴다(방향, 입력 번호는 그대로). 막혀 있으면 가장 가까운 빈 자리. 없는 플레이어면 false.
+  bool PlacePlayer(std::uint32_t id, float x, float y, const SpotFilter& filter = nullptr);
 
   // 플레이어의 이동 방향을 (0, 0)으로 한다(잠들 때). 입력 번호는 그대로다. 없는 플레이어면 false.
   bool Stop(std::uint32_t id);
@@ -93,6 +106,8 @@ class World {
   PlayerBody* FindMutable(std::uint32_t id);
   // 칸 번호의 시작 위치(막혀 있으면 가장 가까운 빈 자리)를 x, y에 넣는다.
   void SpawnPosition(std::uint32_t slot, float& x, float& y) const;
+  // (x, y)가 막혀 있거나 filter가 거부하면 가장 가까운 빈 자리(격자 100 cm 단위로 바깥으로 찾음)로 바꾼다. 못 찾으면 그대로.
+  void ResolveSpot(float& x, float& y, const SpotFilter& filter) const;
   bool HasObstacles() const { return structures_ != nullptr || resources_ != nullptr || !fixed_.empty(); }
   // (x, y)의 몸이 겹치는 obstacle이 있는가(ignore인 것은 건너뛴다).
   bool Blocked(double x, double y, const std::vector<Obstacle>& obstacles) const;

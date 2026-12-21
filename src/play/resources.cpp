@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace game::play {
 
@@ -34,28 +35,87 @@ constexpr int kPlacementAttempts = 1000;  // 노드 하나를 놓을 자리를 �
 
 // 노드 중심 (x, y)가 건설 구역(노드 충돌 반지름만큼 넓힌 정사각형) 안인가. 노드는 건설 구역 밖에만 둔다.
 // 구역 제한이 없으면(0) 항상 false다. 정확히 경계에 닿는 것은 안이 아니다.
-bool InsideBuildZone(const PlayConfig& config, float x, float y) {
-  if (config.build_zone_half_size_cm <= 0.0f) {
+bool InsideBuildZone(const PlayConfig& config, const NodeLayout& layout, float x, float y) {
+  if (layout.build_zone_half_size <= 0.0f) {
     return false;
   }
-  const double reach = static_cast<double>(config.build_zone_half_size_cm) + config.node_collision_radius_cm;
-  return std::abs(static_cast<double>(x) - config.map_width_cm * 0.5) < reach &&
-         std::abs(static_cast<double>(y) - config.map_height_cm * 0.5) < reach;
+  const double reach = static_cast<double>(layout.build_zone_half_size) + config.node_collision_radius_cm;
+  return std::abs(static_cast<double>(x) - layout.width * 0.5) < reach &&
+         std::abs(static_cast<double>(y) - layout.height * 0.5) < reach;
+}
+
+// 점 (x, y)에서 선분까지의 거리의 제곱.
+double SegmentDistanceSquared(double x, double y, const NodeLayout::Segment& s) {
+  const double dx = s.x2 - s.x1;
+  const double dy = s.y2 - s.y1;
+  const double length_sq = dx * dx + dy * dy;
+  double t = 0.0;
+  if (length_sq > 0.0) {
+    t = std::clamp(((x - s.x1) * dx + (y - s.y1) * dy) / length_sq, 0.0, 1.0);
+  }
+  const double px = s.x1 + t * dx - x;
+  const double py = s.y1 + t * dy - y;
+  return px * px + py * py;
 }
 
 }  // namespace
 
-ResourceField::ResourceField(const PlayConfig& config) : config_(config) {
-  LayoutRandom random(config.layout_seed);
+NodeLayout ResourceField::MakeLayout(const PlayConfig& config, const MapDef& map, std::uint32_t first_id) {
+  NodeLayout layout;
+  layout.width = map.width;
+  layout.height = map.height;
+  layout.tree_count = map.tree_count;
+  layout.rock_count = map.rock_count;
+  layout.seed = MapLayoutSeed(config.layout_seed, map.id);
+  layout.first_id = first_id;
+  layout.build_zone_half_size = map.build_zone_half_size_cm;
+  layout.center_clear_radius = map.node_center_clear_cm;
+  // 고정 물체(시작 집) 위에는 두지 않는다(kSingle 기본값에서는 건설 구역 안이라 구역 규칙으로 이미 걸러진다).
+  for (const Landmark& landmark : MakeLandmarks(config, map)) {
+    layout.keep_out_rects.push_back(landmark.Footprint());
+  }
+  // 출입구 앞과 도착 자리 둘레(docs/content-maps.md 5.3). 도착 자리는 출입구 폭 안 어디든 될 수 있으므로 폭 전체의
+  // 도착 선분에서 arrival_clear_radius_cm 안을 비운다.
+  for (const MapExit& exit : map.exits) {
+    layout.keep_out_rects.push_back(ExitFront(map, exit, config.exit_front_clear_cm));
+    NodeLayout::Segment segment;
+    float x1 = 0.0f, y1 = 0.0f, x2 = 0.0f, y2 = 0.0f;
+    ArrivalPoint(map, exit, exit.Low(), config.exit_arrival_distance_cm, x1, y1);
+    ArrivalPoint(map, exit, exit.High(), config.exit_arrival_distance_cm, x2, y2);
+    segment.x1 = x1;
+    segment.y1 = y1;
+    segment.x2 = x2;
+    segment.y2 = y2;
+    segment.r = config.arrival_clear_radius_cm;
+    layout.keep_out_segments.push_back(segment);
+  }
+  return layout;
+}
+
+ResourceField::ResourceField(const PlayConfig& config)
+    : ResourceField(config, MakeLayout(config, MakeSingleMap(config), 1)) {}
+
+bool ResourceField::InKeepOut(float x, float y) const {
+  const double node_radius = static_cast<double>(config_.node_collision_radius_cm);
+  for (const Rect& rect : layout_.keep_out_rects) {
+    if (CircleOverlapsRect(x, y, node_radius, rect)) return true;
+  }
+  for (const NodeLayout::Segment& segment : layout_.keep_out_segments) {
+    if (SegmentDistanceSquared(x, y, segment) < segment.r * segment.r) return true;
+  }
+  return false;
+}
+
+ResourceField::ResourceField(const PlayConfig& config, NodeLayout layout) : config_(config), layout_(std::move(layout)) {
+  LayoutRandom random(layout_.seed);
   const float margin = config.node_edge_margin_cm;
-  const float span_x = config.map_width_cm - 2.0f * margin;
-  const float span_y = config.map_height_cm - 2.0f * margin;
-  const float center_x = config.map_width_cm * 0.5f;
-  const float center_y = config.map_height_cm * 0.5f;
+  const float span_x = layout_.width - 2.0f * margin;
+  const float span_y = layout_.height - 2.0f * margin;
+  const float center_x = layout_.width * 0.5f;
+  const float center_y = layout_.height * 0.5f;
   if (span_x <= 0.0f || span_y <= 0.0f) {
     return;  // 맵이 너무 작아 둘 곳이 없다(노드 0개)
   }
-  const std::vector<Landmark> landmarks = MakeLandmarks(config);
 
   const auto place = [&](ResourceKind kind, std::uint32_t count, std::uint32_t hp) {
     if (hp == 0) {
@@ -67,18 +127,15 @@ ResourceField::ResourceField(const PlayConfig& config) : config_(config) {
         const float y = margin + random.Next01() * span_y;
         // 시작 위치 근처는 비운다.
         if (std::hypot(static_cast<double>(x - center_x), static_cast<double>(y - center_y)) <
-            static_cast<double>(config.spawn_clear_radius_cm)) {
+            static_cast<double>(layout_.center_clear_radius)) {
           continue;
         }
         // 건설 구역 안에는 두지 않는다(건물이 차지할 자리를 비워 둔다).
-        if (InsideBuildZone(config, x, y)) {
+        if (InsideBuildZone(config, layout_, x, y)) {
           continue;
         }
-        // 고정 물체(시작 집) 위에는 두지 않는다(기본값에서는 건설 구역 안이라 위 규칙으로 이미 걸러진다).
-        const bool on_landmark = std::any_of(landmarks.begin(), landmarks.end(), [&](const Landmark& landmark) {
-          return CircleOverlapsRect(x, y, config.node_collision_radius_cm, landmark.Footprint());
-        });
-        if (on_landmark) {
+        // 고정 물체(시작 집), 출입구 앞, 도착 둘레에는 두지 않는다.
+        if (InKeepOut(x, y)) {
           continue;
         }
         // 다른 노드와 너무 가까우면 안 된다.
@@ -90,7 +147,7 @@ ResourceField::ResourceField(const PlayConfig& config) : config_(config) {
           continue;
         }
         ResourceNode node;
-        node.id = static_cast<std::uint32_t>(nodes_.size()) + 1;
+        node.id = layout_.first_id + static_cast<std::uint32_t>(nodes_.size());
         node.kind = kind;
         node.x = x;
         node.y = y;
@@ -101,23 +158,23 @@ ResourceField::ResourceField(const PlayConfig& config) : config_(config) {
       }
     }
   };
-  nodes_.reserve(static_cast<std::size_t>(config.tree_count) + config.rock_count);
-  place(ResourceKind::kTree, config.tree_count, config.tree_hp);
-  place(ResourceKind::kRock, config.rock_count, config.rock_hp);
+  nodes_.reserve(static_cast<std::size_t>(layout_.tree_count) + layout_.rock_count);
+  place(ResourceKind::kTree, layout_.tree_count, config.tree_hp);
+  place(ResourceKind::kRock, layout_.rock_count, config.rock_hp);
 }
 
 const ResourceNode* ResourceField::Find(std::uint32_t node_id) const {
-  if (node_id == 0 || node_id > nodes_.size()) {
+  if (node_id < layout_.first_id || node_id - layout_.first_id >= nodes_.size()) {
     return nullptr;
   }
-  return &nodes_[node_id - 1];
+  return &nodes_[node_id - layout_.first_id];
 }
 
 ResourceNode* ResourceField::FindMutable(std::uint32_t node_id) {
-  if (node_id == 0 || node_id > nodes_.size()) {
+  if (node_id < layout_.first_id || node_id - layout_.first_id >= nodes_.size()) {
     return nullptr;
   }
-  return &nodes_[node_id - 1];
+  return &nodes_[node_id - layout_.first_id];
 }
 
 NodeCheck ResourceField::Check(std::uint32_t node_id, float x, float y) const {
@@ -158,12 +215,12 @@ ResourceKind ResourceField::Hit(std::uint32_t node_id) {
 bool ResourceField::FindRespawnSpot(std::uint32_t node_id, std::uint64_t tick, const SpotBlockers& blockers, float& out_x,
                                     float& out_y) const {
   // 노드 번호와 틱으로 시드를 정한다. 같은 설정과 같은 틱이면 같은 자리가 나온다(시험이 결정적이다).
-  LayoutRandom random(config_.layout_seed ^ (static_cast<std::uint64_t>(node_id) << 32) ^ tick);
+  LayoutRandom random(layout_.seed ^ (static_cast<std::uint64_t>(node_id) << 32) ^ tick);
   const float margin = config_.node_edge_margin_cm;
-  const float span_x = config_.map_width_cm - 2.0f * margin;
-  const float span_y = config_.map_height_cm - 2.0f * margin;
-  const float center_x = config_.map_width_cm * 0.5f;
-  const float center_y = config_.map_height_cm * 0.5f;
+  const float span_x = layout_.width - 2.0f * margin;
+  const float span_y = layout_.height - 2.0f * margin;
+  const float center_x = layout_.width * 0.5f;
+  const float center_y = layout_.height * 0.5f;
   if (span_x <= 0.0f || span_y <= 0.0f) {
     return false;
   }
@@ -174,11 +231,15 @@ bool ResourceField::FindRespawnSpot(std::uint32_t node_id, std::uint64_t tick, c
     const float y = margin + random.Next01() * span_y;
     // 시작 위치 근처는 비운다(배치 때와 같은 규칙).
     if (std::hypot(static_cast<double>(x - center_x), static_cast<double>(y - center_y)) <
-        static_cast<double>(config_.spawn_clear_radius_cm)) {
+        static_cast<double>(layout_.center_clear_radius)) {
       continue;
     }
     // 건설 구역 안에는 나타나지 않는다(처음 배치와 같은 규칙).
-    if (InsideBuildZone(config_, x, y)) {
+    if (InsideBuildZone(config_, layout_, x, y)) {
+      continue;
+    }
+    // 시작 집, 출입구 앞, 도착 둘레에도 나타나지 않는다(처음 배치와 같은 규칙).
+    if (InKeepOut(x, y)) {
       continue;
     }
     // 다른 노드와 너무 가까우면 안 된다(고갈된 노드의 옛 자리도 포함한다).
@@ -276,7 +337,8 @@ std::vector<ResourceField::Change> ResourceField::TakeChanges() {
   std::vector<Change> changes;
   changes.reserve(changed_ids_.size());
   for (const std::uint32_t id : changed_ids_) {
-    changes.push_back(Change{id, nodes_[id - 1].hp, nodes_[id - 1].x, nodes_[id - 1].y});
+    const ResourceNode& node = nodes_[id - layout_.first_id];
+    changes.push_back(Change{id, node.hp, node.x, node.y});
   }
   changed_ids_.clear();
   return changes;

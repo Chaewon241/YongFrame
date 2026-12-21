@@ -16,8 +16,10 @@ namespace {
 
 constexpr float kDt = 0.05f;
 
+// 맵 하나(kSingle): 노드를 놓는 시험이 노드를 사람과 같은 맵에 둔다. 충돌 규칙 자체는 맵과 무관하다.
 PlayConfig Empty() {
   PlayConfig config;
+  config.map_layout = MapLayout::kSingle;
   config.tree_count = 0;
   config.rock_count = 0;
   config.build_zone_half_size_cm = 0.0f;  // 구역 제한 없음: 노드가 중앙 가까이에도 놓인다
@@ -30,8 +32,8 @@ void Go(Room& room, std::uint32_t player, std::uint32_t& seq, float dx, float dy
 
 void RunTicks(Room& room, std::uint32_t ticks) {
   for (std::uint32_t i = 0; i < ticks; ++i) {
-    room.world().Step(kDt);
-    room.AdvanceResources(room.world().tick());
+    room.Step(kDt);
+    room.AdvanceResources(room.tick());
   }
 }
 
@@ -225,7 +227,7 @@ TEST(CollisionTest, ARespawningNodeUnderThePlayerDoesNotTrapThem) {
 
   // 노드가 재생한다. 재생 자리는 플레이어 몸을 피해 고르므로 노드는 몸 밖에 나타나고 몸은 갇히지 않는다.
   // (밤 정산은 사람을 아침 위치로 옮긴 뒤에 재생하므로, 여기서는 지금 위치를 기준으로 재생 함수를 직접 부른다.)
-  room.resources().RespawnAllDepleted(room.world().tick(), room.MakeSpotBlockers());
+  room.resources().RespawnAllDepleted(room.tick(), room.MakeSpotBlockers());
   const ResourceNode respawned = *room.resources().Find(node.id);
   ASSERT_GT(respawned.hp, 0u);
   EXPECT_FALSE(Overlapping(room, config, *body)) << "재생 자리가 플레이어 몸과 겹치면 안 된다";
@@ -362,7 +364,7 @@ TEST(CollisionTest, RespawnedNodesNeverLandOnTheFarmhouse) {
   for (int round = 0; round < 60; ++round) {
     for (const ResourceNode& node : room.resources().nodes()) room.resources().Hit(node.id);
     RunTicks(room, 1);
-    room.RunNight(room.world().tick(), false);
+    room.RunNight(room.tick(), false);
     check(round);
   }
 }
