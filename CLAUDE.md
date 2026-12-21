@@ -51,12 +51,18 @@ Cross-Platform Game Server Lab: Boost.Asio 기반 C++ 게임 서버를 단계별
 | `map-builder` | S2 | MCP로 레벨 배치(바닥, 경계, 출입구 표시, 장식)와 서버 좌표 맞추기, 블루프린트·머티리얼·위젯 에셋. **에디터가 켜진 상태에서만** | `D:\UnrealProjects\YongClient\Content`(MCP로) |
 | `verifier` | S0·S1 뒤 | 완료 기준 대조, 전체 시험, 변형 검증과 시험 보강, 부하 측정 준비와 결과 정리. 기능 코드는 고치지 않음 | `tests/`, Unreal 시험 커맨들릿, `results/` |
 
-**조각 하나의 흐름:** `content-designer`(설계, 사용자 확인) → `server-gameplay` + `server-persistence`(S0) → `verifier` → `unreal-cpp`(S1) → `verifier`(Unreal 변형 검증) → `map-builder`(S2) → 사람의 PIE 확인(S3) → 루트가 문서와 status.md 마무리.
+**조각 하나의 흐름:** `content-designer`(설계, 사용자 확인) → `server-gameplay` + `server-persistence`(S0) → `verifier`(가벼운 검증) → `unreal-cpp`(S1) → `verifier`(Unreal 가벼운 검증) → `map-builder`(S2) → 사람의 PIE 확인(S3) → 루트가 문서와 status.md 마무리.
+
+**변형 검증은 두 단계다** (상세는 `.claude/agents/verifier.md` 3절):
+
+- **조각마다는 가벼운 검증:** 전체 시험과 완료 기준 대조는 매번 한다. 변형은 다음 단계가 기대는 것과 틀려도 티가 안 나는 것만 고른다(서버 10개 안팎, Unreal 5~8개). 고르지 않은 후보는 설계 문서의 변형 검증 절에 "전체 검증 때 할 후보"로 남긴다.
+- **챕터 끝에 전체 검증:** 사용자와 정한 묶음이 끝났을 때 한다. 지금 묶음은 조각 2.5~4(맵, 농사, 경제)이고, 포트폴리오 정리 전에 한다.
+- **서버 변형 검증은 `C:\dev\yf-verify` worktree에서 한다.** 본 폴더의 소스와 빌드 폴더를 막지 않으므로, 그동안 본 폴더에서 다른 빌드와 서버 실행을 해도 된다. 보강한 시험은 패치로 받아 루트가 본 폴더에 적용하고 전체 ctest를 돌린다. 사용자가 부하 측정 중이면 시작하지 않는다.
 
 **조율 규칙 (루트 세션):**
 
 - `docs/status.md`, `CLAUDE.md`, `README.md`는 루트만 고친다. 서브 에이전트의 보고(새 번호, 시험 개수, 남은 일)를 받아 옮긴다. 설계 문서의 "구현 결과" 절도 루트가 보고를 모아 쓴다(루트가 지시하면 구현한 에이전트가 직접 쓴다).
-- **동시에 돌리지 않는 짝:** 같은 빌드 폴더를 쓰는 `server-gameplay`, `server-persistence`, `verifier`는 빌드가 겹치지 않게 순서대로 돌린다(파일이 겹치지 않으면 코드 작성만 나눠도 된다). `unreal-cpp`(에디터 닫음)와 `map-builder`(에디터 켬)는 절대 동시에 돌리지 않는다. `content-designer`는 문서만 쓰므로 다른 일과 함께 돌려도 된다.
+- **동시에 돌리지 않는 짝:** 같은 빌드 폴더를 쓰는 `server-gameplay`, `server-persistence`, 본 폴더에서 일하는 `verifier`(전체 시험, 보강 패치 적용 뒤 확인)는 빌드가 겹치지 않게 순서대로 돌린다(파일이 겹치지 않으면 코드 작성만 나눠도 된다). worktree에서 변형 검증 중인 `verifier`는 본 폴더 작업과 함께 돌려도 된다. 다만 같은 검증 대상 파일을 그사이 본 폴더에서 고치면 검증이 옛 코드 기준이 되므로, 고칠 일이 생기면 검증을 다시 시작한다. `unreal-cpp`(에디터 닫음)와 `map-builder`(에디터 켬)는 절대 동시에 돌리지 않는다. `content-designer`는 문서만 쓰므로 다른 일과 함께 돌려도 된다.
 - 넘길 때 작업 범위를 목록으로 준다(설계 문서의 절, 완료 기준 번호, S2 작업 목록). `map-builder`에는 사용자가 승인한 에셋 목록만 넘기고, 삭제·이름 변경·레벨 덮어쓰기는 사용자에게 먼저 묻는다.
 - 서버 좌표나 프로토콜이 바뀌면 `server-gameplay`의 보고에 있는 값 표를 `unreal-cpp`와 `map-builder`에 그대로 넘긴다. 프로토콜이 바뀌면 서버 재빌드·재시작과 Unreal 생성 코드 갱신을 한 묶음으로 한다.
 - 서브 에이전트는 커밋하지 않는다. 커밋은 사용자가 요청할 때 루트가 한다.
